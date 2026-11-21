@@ -1,7 +1,11 @@
 name: Auto Merge
 
+# 用 pull_request_target 而不是 pull_request：
+# fork 来的 PR 在 pull_request 事件下拿到的是只读 token，合并会被拒。
+# pull_request_target 在 base 仓库上下文运行，token 有写权限。
+# 安全前提：本 workflow 不 checkout、不执行 PR 里的任何代码，只调用合并接口。
 on:
-  pull_request:
+  pull_request_target:
     types: [opened, reopened, synchronize, ready_for_review]
 
 permissions:
@@ -14,10 +18,7 @@ concurrency:
 
 jobs:
   merge:
-    # 只处理本仓库分支发起的 PR（fork 来的 PR 拿不到写权限）
-    if: |
-      github.event.pull_request.draft == false &&
-      github.event.pull_request.head.repo.full_name == github.repository
+    if: github.event.pull_request.draft == false
     runs-on: ubuntu-latest
     steps:
       - name: Squash merge
@@ -25,15 +26,23 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PR: ${{ github.event.pull_request.number }}
           REPO: ${{ github.repository }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
         run: |
           set -e
+          ok=0
           for i in 1 2 3 4 5; do
-            if gh pr merge "$PR" --repo "$REPO" --squash --delete-branch; then
-              echo "merged on attempt $i"
-              exit 0
+            if [ "$HEAD_REPO" = "$REPO" ]; then
+              # 本仓库分支：合并后顺手删掉
+              if gh pr merge "$PR" --repo "$REPO" --squash --delete-branch; then ok=1; break; fi
+            else
+              # fork 来的 PR：只合，不动对方分支
+              if gh pr merge "$PR" --repo "$REPO" --squash; then ok=1; break; fi
             fi
             echo "attempt $i failed, retrying in 10s"
             sleep 10
           done
-          echo "merge failed after 5 attempts"
-          exit 1
+          if [ "$ok" != "1" ]; then
+            echo "merge failed after 5 attempts"
+            exit 1
+          fi
+          echo "merged"
