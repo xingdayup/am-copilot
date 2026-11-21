@@ -1,0 +1,36 @@
+# 环境与密钥（严禁提交）
+.env
+.env.*
+*.key
+*.pem
+secrets/
+credentials.json
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Node
+node_modules/
+dist/
+build/
+.next/
+
+# 日志与本地数据
+data/raw/
+data/private/
+*.sqlite
+*.db
+*.log
+
+# 系统与 IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
