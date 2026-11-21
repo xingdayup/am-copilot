@@ -18,7 +18,9 @@ concurrency:
 
 jobs:
   merge:
-    if: github.event.pull_request.draft == false
+    if: |
+      github.event.pull_request.draft == false &&
+      github.event.pull_request.base.ref == 'dev'
     runs-on: ubuntu-latest
     steps:
       - name: Squash merge
