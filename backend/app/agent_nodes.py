@@ -6,7 +6,7 @@ from app.database import get_conn
 from app.diagnosis import diagnose
 from app.generation import generate_answer
 from app.retrieval.index import load_hybrid_index
-from app.retrieval.person import lookup_person
+from app.retrieval.person import lookup_person, search_cases_by_keywords
 
 
 MAX_BUDGET = 3
@@ -32,36 +32,53 @@ async def retrieve_node(state: AgentState) -> AgentState:
     # Build queries from intent
     queries = []
     if intent == "person":
-        person_name = hard_filters.get("person_name", "")
-        if person_name:
-            cases = lookup_person(person_name)
-            case_meta = [
-                {
-                    "case_id": c["id"],
-                    "title": c["title"],
-                    "leader": c["leader"],
-                    "city": c["city"],
-                    "city_tier": c["city_tier"],
-                    "rank_current": c["rank_current"],
-                }
-                for c in cases
-            ]
-            # Retrieve experiences for all matching cases
-            case_ids = [c["id"] for c in cases]
-            if case_ids:
-                with get_conn() as conn:
-                    rows = conn.execute(
-                        f"SELECT e.*, s.text, s.segment_title, c.leader FROM experiences e JOIN segments s ON e.segment_id = s.id JOIN cases c ON s.case_id = c.id WHERE s.case_id IN ({','.join('?' * len(case_ids))})",
-                        case_ids,
-                    ).fetchall()
-                for r in rows:
-                    all_experiences.append(_row_to_exp(r))
+        person_raw = hard_filters.get("person_name", "")
+        # The LLM may return a list of names
+        person_names = person_raw if isinstance(person_raw, list) else [person_raw]
+        all_cases = []
+        for person_name in person_names:
+            if not person_name or not isinstance(person_name, str):
+                continue
+            all_cases.extend(lookup_person(person_name))
+        # Deduplicate cases by id
+        seen_cases = set()
+        cases = []
+        for c in all_cases:
+            if c["id"] in seen_cases:
+                continue
+            seen_cases.add(c["id"])
+            cases.append(c)
+        case_meta = [
+            {
+                "case_id": c["id"],
+                "title": c["title"],
+                "leader": c["leader"],
+                "city": c["city"],
+                "city_tier": c["city_tier"],
+                "rank_current": c["rank_current"],
+            }
+            for c in cases
+        ]
+        # Retrieve experiences for all matching cases
+        case_ids = [c["id"] for c in cases]
+        if case_ids:
+            with get_conn() as conn:
+                rows = conn.execute(
+                    f"SELECT e.*, s.text, s.segment_title, c.leader FROM experiences e JOIN segments s ON e.segment_id = s.id JOIN cases c ON s.case_id = c.id WHERE s.case_id IN ({','.join('?' * len(case_ids))})",
+                    case_ids,
+                ).fetchall()
+            for r in rows:
+                all_experiences.append(_row_to_exp(r))
     elif intent == "topic":
         topic = hard_filters.get("topic", state["user_message"])
+        if isinstance(topic, list):
+            topic = " ".join(str(t) for t in topic)
         queries = [topic]
     elif intent == "compare":
         names = hard_filters.get("compare", [])
-        queries = [state["user_message"]] + names
+        if isinstance(names, str):
+            names = [names]
+        queries = [state["user_message"]] + list(names)
     else:
         queries = state["core_problems"]
 
@@ -85,6 +102,33 @@ async def retrieve_node(state: AgentState) -> AgentState:
         if e["insight"] not in seen:
             seen.add(e["insight"])
             unique.append(e)
+
+    # Case-level fallback: if no experiences were found, look for relevant case
+    # documents (title/intro keyword match) so the answer can at least point to them.
+    if not unique:
+        keywords = []
+        if intent in ("person", "compare"):
+            person_raw = hard_filters.get("person_name", "") or hard_filters.get("compare", [])
+            keywords = person_raw if isinstance(person_raw, list) else [person_raw]
+        elif intent == "topic":
+            topic = hard_filters.get("topic", "")
+            keywords = [topic] if isinstance(topic, str) else list(topic or [])
+            keywords += state.get("core_problems") or []
+        else:
+            keywords = state.get("core_problems") or [state["user_message"]]
+
+        fallback = search_cases_by_keywords([k for k in keywords if k])
+        for c in fallback:
+            if any(m["case_id"] == c["id"] for m in case_meta):
+                continue
+            case_meta.append({
+                "case_id": c["id"],
+                "title": c["title"],
+                "leader": c["leader"] or "",
+                "city": "",
+                "city_tier": "",
+                "rank_current": "",
+            })
 
     state["retrieved_experiences"] = unique[:10]
     state["case_meta"] = case_meta[:10]
