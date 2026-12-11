@@ -28,7 +28,9 @@ def classify_doc_type(title: str, content: str, article_title: str = "") -> str:
 
 def split_report_by_sections(content: str) -> List[dict]:
     """Split AM/ABO report by numbered section headers like '01 ...', '02 ...'."""
-    pattern = re.compile(r"(?:^|\n)\s*(0?\d)\s*[.．、]\s*([^\n]{2,40})\n")
+    # Dot after the number is optional: real reports use both "01 领导人情况介绍"
+    # and "1. 市场洞察". Require the number at line start to avoid mid-text hits.
+    pattern = re.compile(r"(?:^|\n)\s*(0?\d)\s*[.．、]?\s*([一-龥A-Za-z][^\n]{1,38})\n")
     matches = list(pattern.finditer(content))
     if len(matches) < 2:
         return [{"index": "1", "title": "全文", "text": content}]
