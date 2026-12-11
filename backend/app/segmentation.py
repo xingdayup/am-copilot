@@ -56,10 +56,15 @@ def split_case(case: dict) -> List[dict]:
     """Split a cleaned case into one or more segments."""
     dt = case["doc_type"]
     content = case.get("content", "")
+    intro = case.get("intro", "")
     if not content:
+        # Intro-only cases still carry citable facts (e.g. "四张表：流程表…").
+        # They enter the index as fact segments without experience extraction.
+        if intro and len(intro) >= 40:
+            return [{"index": "1", "title": case.get("title", ""), "text": intro}]
         return []
     if dt in ("am_report", "abo_report"):
         return split_report_by_sections(content)
     if dt == "video_qa":
-        return split_video_qa(case["title"], case["intro"], content)
+        return split_video_qa(case["title"], intro, content)
     return []

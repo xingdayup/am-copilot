@@ -89,7 +89,12 @@ async def retrieve_node(state: AgentState) -> AgentState:
         placeholders = ",".join("?" * len(seg_ids))
         with get_conn() as conn:
             rows = conn.execute(
-                f"SELECT e.*, s.text, s.segment_title, c.leader FROM experiences e JOIN segments s ON e.segment_id = s.id JOIN cases c ON s.case_id = c.id WHERE e.segment_id IN ({placeholders})",
+                f"""SELECT s.id AS segment_id, s.case_id, s.doc_type, s.text, s.segment_title,
+                           c.leader, e.problem, e.insight, e.perspective, e.evidence_quote
+                    FROM segments s
+                    JOIN cases c ON s.case_id = c.id
+                    LEFT JOIN experiences e ON e.segment_id = s.id
+                    WHERE s.id IN ({placeholders})""",
                 seg_ids,
             ).fetchall()
         for r in rows:
@@ -148,6 +153,19 @@ async def retrieve_node(state: AgentState) -> AgentState:
 
 
 def _row_to_exp(r):
+    # LEFT JOIN: segments without extracted experiences (intro_only facts)
+    # are returned as citable原文片段, never as inferred insights.
+    if not r["insight"]:
+        text = (r["text"] or "").strip()
+        return {
+            "problem": f"{r['segment_title'] or '原文片段'}（仅简介事实，未提取做法）",
+            "insight": text[:200],
+            "source_case_id": r["case_id"],
+            "case_id": r["case_id"],
+            "leader": r["leader"],
+            "perspective": "原文",
+            "evidence_quote": text[:80],
+        }
     return {
         "problem": r["problem"],
         "insight": r["insight"],

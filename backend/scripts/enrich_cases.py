@@ -16,9 +16,9 @@ def extract_city(case_title: str, intro: str) -> str:
     m = TITLE_CITY.search(case_title or "")
     if m:
         return m.group(1)
-    m = re.search(r"属地[：:]\s*([^\s，,。]+?)群?", intro or "")
+    m = re.search(r"属地[：:]\s*([^\s，,。：]+)", intro or "")
     if m:
-        return m.group(1)
+        return m.group(1).rstrip("群")
     return ""
 
 

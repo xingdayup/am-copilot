@@ -77,9 +77,10 @@ def filter_segments(segments: list) -> list:
     noise_keywords = ["视觉元素", "图片中", "品牌标识", "背景为", "左侧为", "右侧为", "上方为", "下方为"]
     filtered = []
     seen = set()
+    allowed_types = EXPERIENCE_SOURCE_TYPES | {"intro_only"}
     for s in segments:
         text = s["text"]
-        if s["doc_type"] not in EXPERIENCE_SOURCE_TYPES:
+        if s["doc_type"] not in allowed_types:
             continue
         if sum(1 for k in noise_keywords if k in text) >= 3 and len(text) < 300:
             continue
@@ -123,7 +124,7 @@ async def extract_experiences(segment_ids: list):
 
     with get_conn() as conn:
         rows = conn.execute(
-            "SELECT id, case_id, text FROM segments WHERE id IN (%s)" % ",".join("?" * len(segment_ids)),
+            "SELECT id, case_id, text FROM segments WHERE doc_type != 'intro_only' AND id IN (%s)" % ",".join("?" * len(segment_ids)),
             segment_ids
         ).fetchall()
 
