@@ -41,6 +41,54 @@ async def chat_completion(messages: List[dict], json_mode: bool = False, tempera
     raise last_error
 
 
+async def chat_completion_stream(messages: List[dict], temperature: float = 0.3):
+    """Yield content deltas from a streaming chat completion (SSE from the provider)."""
+    settings = get_settings()
+    payload = {
+        "model": settings.llm_model,
+        "messages": messages,
+        "temperature": temperature,
+        "stream": True,
+    }
+    last_error = None
+    for attempt in range(RETRY_ATTEMPTS):
+        try:
+            async with httpx.AsyncClient(timeout=180) as client:
+                async with client.stream(
+                    "POST",
+                    f"{settings.deepseek_base_url}/chat/completions",
+                    headers={
+                        "Authorization": f"Bearer {settings.deepseek_api_key}",
+                        "Content-Type": "application/json",
+                    },
+                    json=payload,
+                ) as r:
+                    r.raise_for_status()
+                    async for line in r.aiter_lines():
+                        if not line or not line.startswith("data:"):
+                            continue
+                        data = line[len("data:"):].strip()
+                        if data == "[DONE]":
+                            return
+                        try:
+                            chunk = json.loads(data)
+                        except Exception:
+                            continue
+                        choices = chunk.get("choices") or []
+                        if not choices:
+                            continue
+                        delta = choices[0].get("delta") or {}
+                        content = delta.get("content")
+                        if content:
+                            yield content
+                    return
+        except Exception as e:
+            last_error = e
+            if attempt < RETRY_ATTEMPTS - 1:
+                await asyncio.sleep(2 * (attempt + 1))
+    raise last_error
+
+
 async def get_embedding(texts: List[str]) -> List[List[float]]:
     settings = get_settings()
     payload = {

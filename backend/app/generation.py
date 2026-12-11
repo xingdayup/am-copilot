@@ -1,7 +1,7 @@
 import json
 from typing import Dict, List
 
-from app.llm_client import chat_completion
+from app.llm_client import chat_completion, chat_completion_stream
 
 
 ANSWER_PROMPT = """你是一位资深的安利业务战略顾问（AM)。
@@ -33,13 +33,8 @@ ANSWER_PROMPT = """你是一位资深的安利业务战略顾问（AM)。
 """
 
 
-async def generate_answer(
-    diagnosis: Dict,
-    experiences: List[Dict],
-    materials: List[Dict],
-    case_meta: List[Dict] | None = None,
-) -> str:
-    messages = [
+def _build_messages(diagnosis: Dict, experiences: List[Dict], materials: List[Dict], case_meta: List[Dict] | None) -> List[dict]:
+    return [
         {"role": "system", "content": ANSWER_PROMPT},
         {
             "role": "user",
@@ -51,4 +46,23 @@ async def generate_answer(
             ),
         },
     ]
-    return await chat_completion(messages)
+
+
+async def generate_answer(
+    diagnosis: Dict,
+    experiences: List[Dict],
+    materials: List[Dict],
+    case_meta: List[Dict] | None = None,
+) -> str:
+    return await chat_completion(_build_messages(diagnosis, experiences, materials, case_meta))
+
+
+async def generate_answer_stream(
+    diagnosis: Dict,
+    experiences: List[Dict],
+    materials: List[Dict],
+    case_meta: List[Dict] | None = None,
+):
+    """Yield answer text deltas."""
+    async for delta in chat_completion_stream(_build_messages(diagnosis, experiences, materials, case_meta)):
+        yield delta
