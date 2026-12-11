@@ -44,7 +44,7 @@ def load_cases(path: Path):
 def build_segments(df) -> list:
     segments = []
     for _, row in df.iterrows():
-        doc_type = classify_doc_type(row["case_title"], row["content"])
+        doc_type = classify_doc_type(row["case_title"], row["content"], row["article_title"])
         leaders = normalize_leader_field(row["leader_name"])
         case = {
             "id": row["key"],
@@ -104,7 +104,7 @@ def save_cases_and_segments(df, segments: list):
                 normalize_leader_field(row["leader_name"])[0] if normalize_leader_field(row["leader_name"]) else "",
                 json.dumps(normalize_leader_field(row["leader_name"]), ensure_ascii=False),
                 "", "", "", 0,
-                classify_doc_type(row["case_title"], row["content"]),
+                classify_doc_type(row["case_title"], row["content"], row["article_title"]),
                 row["article_title"],
                 int(bool(row["content"] and len(row["content"]) > 50))
             ) for _, row in df.iterrows()]
@@ -127,16 +127,19 @@ async def extract_experiences(segment_ids: list):
             segment_ids
         ).fetchall()
 
+    semaphore = asyncio.Semaphore(8)
+
     async def _extract_one(row):
         messages = [
             {"role": "system", "content": EXPERIENCE_PROMPT},
             {"role": "user", "content": f"case_id: {row['case_id']}\n\n{row['text'][:3000]}"},
         ]
-        try:
-            raw = await chat_completion(messages, json_mode=True)
-            return row["id"], raw
-        except Exception as e:
-            return row["id"], f'{{"error": "{e}"}}'
+        async with semaphore:
+            try:
+                raw = await chat_completion(messages, json_mode=True)
+                return row["id"], raw
+            except Exception as e:
+                return row["id"], f'{{"error": "{e}"}}'
 
     results = await asyncio.gather(*[_extract_one(r) for r in rows])
     return results
@@ -203,6 +206,12 @@ def build_bm25_index(segment_ids: list, out_path: Path):
 async def build_index():
     settings = get_settings()
     init_db()
+    # Clear previous build to keep the index idempotent
+    with get_conn() as conn:
+        conn.execute("DELETE FROM experiences")
+        conn.execute("DELETE FROM segments")
+        conn.execute("DELETE FROM cases")
+        conn.commit()
     df = load_cases(settings.data_dir / "case.csv")
     segments = build_segments(df)
     segments = filter_segments(segments)
@@ -214,6 +223,13 @@ async def build_index():
     await build_embeddings(segment_ids)
     # Build BM25
     build_bm25_index(segment_ids, settings.data_dir / "bm25.pkl")
+    # Build materials from other.xlsx if present
+    other_xlsx = settings.data_dir / "other.xlsx"
+    if other_xlsx.exists():
+        from app.material_index import persist_materials, link_cases_to_materials
+        n = persist_materials(str(other_xlsx))
+        links = link_cases_to_materials()
+        print(f"materials: {n} articles, {links} case-material links")
     # Build dense index files
     with get_conn() as conn:
         rows = conn.execute(

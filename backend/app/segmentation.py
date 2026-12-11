@@ -3,19 +3,21 @@ import re
 from typing import List, Literal
 
 
-def classify_doc_type(title: str, content: str) -> str:
+def classify_doc_type(title: str, content: str, article_title: str = "") -> str:
     """Classify a case row into document type."""
     if not title:
         title = ""
     if not content:
         content = ""
+    if not article_title:
+        article_title = ""
+    if "社群top30问题视频集合" in article_title or "社群top30问题视频集合" in title:
+        return "video_qa"
     if "[第1页]" in content:
         return "ppt"
-    if "社群top30问题视频集合" in title:
-        return "video_qa"
-    if "AM赋能案例" in title:
+    if "AM赋能案例" in title or "AM赋能案例" in article_title:
         return "am_report"
-    if "ABO最佳实践案例" in title:
+    if "ABO最佳实践案例" in title or "ABO最佳实践案例" in article_title:
         return "abo_report"
     if content.startswith("#") or "方案简介" in content:
         return "catalog"
