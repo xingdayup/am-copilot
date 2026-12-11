@@ -23,7 +23,9 @@ async def run_chat(req: ChatRequest) -> ChatResponse:
     hybrid_index = await load_hybrid_index()
     all_experiences = []
     for problem in diagnosis.get("core_problems", [])[:3]:
-        seg_ids = hybrid_index.search(problem, k=5)
+        seg_ids = await hybrid_index.search(problem, k=5)
+        if not seg_ids:
+            continue
         with get_conn() as conn:
             rows = conn.execute(
                 "SELECT e.*, s.text, s.segment_title, c.leader FROM experiences e JOIN segments s ON e.segment_id = s.id JOIN cases c ON s.case_id = c.id WHERE e.segment_id IN (%s)" % ",".join("?" * len(seg_ids)),

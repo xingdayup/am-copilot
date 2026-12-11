@@ -1,15 +1,19 @@
 import csv
 import json
+import os
 import re
+import pickle
 from collections import Counter, defaultdict
 from pathlib import Path
 
 import pandas as pd
+import numpy as np
 
 from app.config import get_settings
 from app.database import get_conn, init_db
-from app.llm_client import get_embedding
-from app.normalize import normalize_leader_field, tokenize_bigrams
+from app.llm_client import chat_completion, get_embedding
+from app.normalize import normalize_leader_field
+from app.retrieval.bm25 import BM25Index
 from app.segmentation import classify_doc_type, split_case
 
 
@@ -207,4 +211,15 @@ async def build_index():
     await build_embeddings(segment_ids)
     # Build BM25
     build_bm25_index(segment_ids, settings.data_dir / "bm25.pkl")
+    # Build dense index files
+    with get_conn() as conn:
+        rows = conn.execute(
+            "SELECT id, embedding FROM segments WHERE id IN (%s) ORDER BY id" % ",".join("?" * len(segment_ids)),
+            segment_ids
+        ).fetchall()
+    ids = [r["id"] for r in rows]
+    embeddings = np.array([json.loads(r["embedding"]) for r in rows])
+    with open(settings.data_dir / "dense_ids.json", "w", encoding="utf-8") as f:
+        json.dump(ids, f, ensure_ascii=False)
+    np.save(settings.data_dir / "dense.npy", embeddings)
     print(f"Built index with {len(segment_ids)} segments and experiences.")

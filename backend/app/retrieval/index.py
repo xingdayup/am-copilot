@@ -17,9 +17,9 @@ class HybridIndex:
         self.segment_ids = segment_ids
         self.bm25_index_map = {text: i for i, text in enumerate(bm25.docs)}
 
-    def search(self, query: str, k: int = 20) -> List[int]:
+    async def search(self, query: str, k: int = 20) -> List[int]:
         bm25_doc_indices = self.bm25.search(query, k=50)
-        dense_segment_ids = self.dense.search(query, k=50)
+        dense_segment_ids = await self.dense.search(query, k=50)
 
         scores = Counter()
         for pos, idx in enumerate(bm25_doc_indices):
