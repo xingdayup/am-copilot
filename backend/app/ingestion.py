@@ -203,6 +203,79 @@ def build_bm25_index(segment_ids: list, out_path: Path):
     return index
 
 
+async def add_case_from_text(raw_text: str) -> dict:
+    """Parse a raw case text, extract experiences, and store it for immediate retrieval."""
+    import asyncio
+    import uuid
+
+    text = (raw_text or "").strip()
+    if len(text) < 50:
+        raise ValueError("原文太短，无法作为案例入库")
+
+    # Simple rule-based field extraction
+    title = ""
+    first_line = text.splitlines()[0].strip() if text.splitlines() else ""
+    if first_line and len(first_line) <= 60:
+        title = first_line
+    leader_match = re.search(r"(?:领导人姓名|分享嘉宾|领导人|主讲人|嘉宾|分享人)[：:\s]+([一-龥]{2,4})", text)
+    leader = leader_match.group(1) if leader_match else ""
+    leaders = normalize_leader_field(leader)
+
+    case_id = "CASE" + uuid.uuid4().hex[:8].upper()
+
+    with get_conn() as conn:
+        conn.execute(
+            "INSERT INTO cases (id, title, intro, content, leader, leaders, city, city_tier, rank_current, rank_idx, doc_type, article_title, has_full_text) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (case_id, title, text[:200], text, leader, json.dumps(leaders, ensure_ascii=False),
+             "", "", "", 0, "am_report", title, 1),
+        )
+        cur = conn.execute(
+            "INSERT INTO segments (case_id, doc_type, segment_index, segment_title, text, search_text) VALUES (?,?,?,?,?,?)",
+            (case_id, "am_report", "1", title or "新增案例", text, f"{case_id} {title} {text}"),
+        )
+        segment_id = cur.lastrowid
+        conn.commit()
+
+    # Extract experiences (best effort, case is still usable if this fails)
+    extracted = []
+    try:
+        images = [
+            {"role": "system", "content": EXPERIENCE_PROMPT},
+            {"role": "user", "content": f"case_id: {case_id}\n\n{text[:3000]}"},
+        ]
+        raw = await chat_completion(images, json_mode=True)
+        data = json.loads(raw)
+        extracted = data.get("experiences", [])
+    except Exception:
+        extracted = []
+
+    if extracted:
+        with get_conn() as conn:
+            conn.executemany(
+                "INSERT INTO experiences (segment_id, case_id, problem, insight, perspective, evidence_quote, confidence) VALUES (?,?,?,?,?,?,?)",
+                [(segment_id, case_id, e.get("problem", ""), e.get("insight", ""),
+                  e.get("perspective", "ABO"), e.get("evidence_quote", ""), "medium") for e in extracted],
+            )
+            conn.commit()
+
+    # Embedding (best effort)
+    try:
+        emb = await get_embedding([f"{case_id} {title} {text}"])
+        with get_conn() as conn:
+            conn.execute("UPDATE segments SET embedding=? WHERE id=?", (json.dumps(emb[0], ensure_ascii=False), segment_id))
+            conn.commit()
+    except Exception:
+        pass
+
+    return {
+        "case_id": case_id,
+        "title": title,
+        "leader": leader,
+        "segment_id": segment_id,
+        "experiences": len(extracted),
+    }
+
+
 async def build_index():
     settings = get_settings()
     init_db()

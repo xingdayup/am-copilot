@@ -1,6 +1,5 @@
 import json
 from collections import Counter
-from pathlib import Path
 from typing import List
 
 import numpy as np
@@ -15,7 +14,6 @@ class HybridIndex:
         self.bm25 = bm25
         self.dense = dense
         self.segment_ids = segment_ids
-        self.bm25_index_map = {text: i for i, text in enumerate(bm25.docs)}
 
     async def search(self, query: str, k: int = 20) -> List[int]:
         bm25_doc_indices = self.bm25.search(query, k=50)
@@ -31,11 +29,30 @@ class HybridIndex:
 
 
 async def load_hybrid_index() -> HybridIndex:
-    from app.config import get_settings
-    settings = get_settings()
-    bm25 = BM25Index.load(str(settings.data_dir / "bm25.pkl"))
-    dense = DenseIndex.load(str(settings.data_dir / "dense_ids.json"), str(settings.data_dir / "dense.npy"))
+    """Build the hybrid index in memory from SQLite.
+
+    The corpus is a few hundred segments, so rebuilding BM25 on each request
+    costs milliseconds. This also means newly added cases are searchable
+    immediately without rebuilding any index files.
+    """
     with get_conn() as conn:
-        rows = conn.execute("SELECT id, search_text FROM segments ORDER BY id").fetchall()
+        rows = conn.execute(
+            "SELECT id, search_text, embedding FROM segments ORDER BY id"
+        ).fetchall()
+
     segment_ids = [r["id"] for r in rows]
+    docs = [r["search_text"] or "" for r in rows]
+    bm25 = BM25Index(docs)
+
+    dense_ids = []
+    embeddings = []
+    for r in rows:
+        if r["embedding"]:
+            dense_ids.append(r["id"])
+            embeddings.append(json.loads(r["embedding"]))
+    if embeddings:
+        dense = DenseIndex(dense_ids, np.array(embeddings))
+    else:
+        dense = DenseIndex([], np.zeros((0, 0)))
+
     return HybridIndex(bm25, dense, segment_ids)

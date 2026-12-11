@@ -1,4 +1,4 @@
-const API_BASE = import.meta.env.VITE_API_BASE || "/api";
+const API_BASE = import.meta.env.VITE_API_BASE || "http://localhost:8000/api";
 
 export async function sendChat(message, conversationId) {
   const res = await fetch(`${API_BASE}/chat`, {
@@ -15,5 +15,8 @@ export async function addCase(rawText) {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ raw_text: rawText }),
   });
+  if (!res.ok) {
+    throw new Error(`add_case failed: ${res.status}`);
+  }
   return res.json();
 }

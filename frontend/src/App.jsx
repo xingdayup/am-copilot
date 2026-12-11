@@ -19,8 +19,11 @@ export default function App() {
   }
 
   async function handleAddCase(raw) {
-    await addCase(raw);
-    setShowModal(false);
+    const res = await addCase(raw);
+    if (!res || !res.case_id) {
+      throw new Error("add_case failed");
+    }
+    return res;
   }
 
   return (

@@ -1,7 +1,8 @@
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.database import init_db
+from app.ingestion import add_case_from_text
 from app.models import ChatRequest, ChatResponse, AddCaseRequest, AddCaseResponse
 from app.pipeline import run_chat
 
@@ -24,7 +25,10 @@ async def chat(req: ChatRequest):
     return await run_chat(req)
 
 
-@app.post("/api/add_case")
+@app.post("/api/add_case", response_model=AddCaseResponse)
 async def add_case(req: AddCaseRequest):
-    # TODO: implement single-case ingestion
-    return {"case_id": "", "parsed": {}}
+    try:
+        parsed = await add_case_from_text(req.raw_text)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    return AddCaseResponse(case_id=parsed["case_id"], parsed=parsed)
