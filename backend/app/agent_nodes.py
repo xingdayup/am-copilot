@@ -37,6 +37,7 @@ async def retrieve_node(state: AgentState) -> AgentState:
                 "problem": r["problem"],
                 "insight": r["insight"],
                 "source_case_id": r["case_id"],
+                "case_id": r["case_id"],
                 "leader": r["leader"],
                 "perspective": r["perspective"],
                 "evidence_quote": r["evidence_quote"],

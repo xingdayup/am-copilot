@@ -144,12 +144,15 @@ async def extract_experiences(segment_ids: list):
 
 def save_experiences(results: list):
     experiences = []
+    with get_conn() as conn:
+        seg_to_case = {r["id"]: r["case_id"] for r in conn.execute("SELECT id, case_id FROM segments").fetchall()}
     for segment_id, raw in results:
         try:
             data = json.loads(raw)
             for e in data.get("experiences", []):
                 experiences.append({
                     "segment_id": segment_id,
+                    "case_id": seg_to_case.get(segment_id),
                     "problem": e.get("problem", ""),
                     "insight": e.get("insight", ""),
                     "perspective": e.get("perspective", "ABO"),
@@ -160,8 +163,8 @@ def save_experiences(results: list):
             continue
     with get_conn() as conn:
         conn.executemany(
-            "INSERT INTO experiences (segment_id, problem, insight, perspective, evidence_quote, confidence) VALUES (?,?,?,?,?,?)",
-            [(e["segment_id"], e["problem"], e["insight"], e["perspective"], e["evidence_quote"], e["confidence"]) for e in experiences]
+            "INSERT INTO experiences (segment_id, case_id, problem, insight, perspective, evidence_quote, confidence) VALUES (?,?,?,?,?,?,?)",
+            [(e["segment_id"], e["case_id"], e["problem"], e["insight"], e["perspective"], e["evidence_quote"], e["confidence"]) for e in experiences]
         )
         conn.commit()
 

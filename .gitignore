@@ -26,6 +26,7 @@ build/
 data/raw/
 data/private/
 *.sqlite
+*.sqlite3
 *.db
 *.log
 
