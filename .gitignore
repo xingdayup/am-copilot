@@ -25,6 +25,7 @@ build/
 # 日志与本地数据
 data/raw/
 data/private/
+backend/data/
 *.sqlite
 *.sqlite3
 *.db

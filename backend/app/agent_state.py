@@ -9,6 +9,7 @@ class AgentState(TypedDict):
     intent: Optional[str]
     core_problems: List[str]
     retrieved_experiences: List[Dict[str, Any]]
+    case_meta: List[Dict[str, Any]]
     materials: List[Dict[str, Any]]
     answer: Optional[str]
     trace: List[Dict[str, Any]]

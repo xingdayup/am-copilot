@@ -24,6 +24,7 @@ async def diagnose_node(state: AgentState) -> AgentState:
 async def retrieve_node(state: AgentState) -> AgentState:
     hybrid_index = await load_hybrid_index()
     all_experiences = []
+    case_meta = []
     intent = state.get("intent", "advise")
     diagnosis = state["diagnosis"] or {}
     hard_filters = diagnosis.get("hard_filters", {}) or {}
@@ -34,6 +35,17 @@ async def retrieve_node(state: AgentState) -> AgentState:
         person_name = hard_filters.get("person_name", "")
         if person_name:
             cases = lookup_person(person_name)
+            case_meta = [
+                {
+                    "case_id": c["id"],
+                    "title": c["title"],
+                    "leader": c["leader"],
+                    "city": c["city"],
+                    "city_tier": c["city_tier"],
+                    "rank_current": c["rank_current"],
+                }
+                for c in cases
+            ]
             # Retrieve experiences for all matching cases
             case_ids = [c["id"] for c in cases]
             if case_ids:
@@ -75,6 +87,7 @@ async def retrieve_node(state: AgentState) -> AgentState:
             unique.append(e)
 
     state["retrieved_experiences"] = unique[:10]
+    state["case_meta"] = case_meta[:10]
 
     # Attach material hints for retrieved cases
     from app.material_index import get_materials_for_cases
@@ -103,7 +116,12 @@ def _row_to_exp(r):
 
 
 async def generate_node(state: AgentState) -> AgentState:
-    answer = await generate_answer(state["diagnosis"], state["retrieved_experiences"], state["materials"])
+    answer = await generate_answer(
+        state["diagnosis"],
+        state["retrieved_experiences"],
+        state["materials"],
+        state.get("case_meta") or [],
+    )
     state["answer"] = answer
     state["trace"].append({"step": "generate", "detail": {"length": len(answer)}})
     return state

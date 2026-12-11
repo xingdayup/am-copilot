@@ -23,16 +23,31 @@ ANSWER_PROMPT = """你是一位资深的安利业务战略顾问（AM)。
    - 一句话概括可借鉴做法
    - 出处：[CASE_ID | 领导人 | 视角]
    - 原文依据：简短引述原文（30 字以内）
-3. 意图为 person 时，优先列出与该领导人相关的经验，并总结其做法特点。
+3. 意图为 person 时，优先列出与该领导人相关的经验，并总结其做法特点；
+   若用户问的是事实（如所属城市、职级），直接用「案例元数据」中的 city / city_tier / rank_current 作答，并注明来源 CASE_ID。
 4. 意图为 topic 时，直接回答该主题下的关键经验，不要反问。
 5. 最后给出"给 AM 的赋能建议"，最多 3 条，使用建议性措辞（"建议"、"可引导 ABO"）。
 6. 不要编造原文没有的事实、数字或引语。不要编造未提供的关联物料。
+7. 若检索经验为空，如实说明「经验库中没有匹配记录」，可列出案例元数据标题作为线索，不要硬凑内容。
 """
 
 
-async def generate_answer(diagnosis: Dict, experiences: List[Dict], materials: List[Dict]) -> str:
+async def generate_answer(
+    diagnosis: Dict,
+    experiences: List[Dict],
+    materials: List[Dict],
+    case_meta: List[Dict] | None = None,
+) -> str:
     messages = [
         {"role": "system", "content": ANSWER_PROMPT},
-        {"role": "user", "content": f"诊断：{json.dumps(diagnosis, ensure_ascii=False)}\n经验：{json.dumps(experiences, ensure_ascii=False)}\n物料：{json.dumps(materials, ensure_ascii=False)}"},
+        {
+            "role": "user",
+            "content": (
+                f"诊断：{json.dumps(diagnosis, ensure_ascii=False)}\n"
+                f"经验：{json.dumps(experiences, ensure_ascii=False)}\n"
+                f"物料：{json.dumps(materials, ensure_ascii=False)}\n"
+                f"案例元数据：{json.dumps(case_meta or [], ensure_ascii=False)}"
+            ),
+        },
     ]
     return await chat_completion(messages)
