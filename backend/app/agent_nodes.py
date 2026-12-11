@@ -59,28 +59,26 @@ async def retrieve_node(state: AgentState) -> AgentState:
             }
             for c in cases
         ]
-        # Retrieve experiences for all matching cases
-        case_ids = [c["id"] for c in cases]
-        if case_ids:
-            with get_conn() as conn:
-                rows = conn.execute(
-                    f"SELECT e.*, s.text, s.segment_title, c.leader FROM experiences e JOIN segments s ON e.segment_id = s.id JOIN cases c ON s.case_id = c.id WHERE s.case_id IN ({','.join('?' * len(case_ids))})",
-                    case_ids,
-                ).fetchall()
-            for r in rows:
-                all_experiences.append(_row_to_exp(r))
+        # Question-specific hybrid search runs first so the most relevant
+        # segments (e.g. a fact inside one particular case) are not crowded out
+        # by the person's other experiences below.
+        queries = [state["user_message"]]
+        person_case_ids = [c["id"] for c in cases]
     elif intent == "topic":
         topic = hard_filters.get("topic", state["user_message"])
         if isinstance(topic, list):
             topic = " ".join(str(t) for t in topic)
         queries = [topic]
+        person_case_ids = []
     elif intent == "compare":
         names = hard_filters.get("compare", [])
         if isinstance(names, str):
             names = [names]
         queries = [state["user_message"]] + list(names)
+        person_case_ids = []
     else:
         queries = state["core_problems"]
+        person_case_ids = []
 
     for q in queries:
         seg_ids = await hybrid_index.search(q, k=5)
@@ -96,6 +94,22 @@ async def retrieve_node(state: AgentState) -> AgentState:
                     LEFT JOIN experiences e ON e.segment_id = s.id
                     WHERE s.id IN ({placeholders})""",
                 seg_ids,
+            ).fetchall()
+        for r in rows:
+            all_experiences.append(_row_to_exp(r))
+
+    # For person queries, append the person's other experiences after the
+    # question-specific hits, so a specific fact question is not crowded out.
+    if person_case_ids:
+        with get_conn() as conn:
+            rows = conn.execute(
+                f"""SELECT s.id AS segment_id, s.case_id, s.doc_type, s.text, s.segment_title,
+                           c.leader, e.problem, e.insight, e.perspective, e.evidence_quote
+                    FROM segments s
+                    JOIN cases c ON s.case_id = c.id
+                    LEFT JOIN experiences e ON e.segment_id = s.id
+                    WHERE s.case_id IN ({','.join('?' * len(person_case_ids))})""",
+                person_case_ids,
             ).fetchall()
         for r in rows:
             all_experiences.append(_row_to_exp(r))
