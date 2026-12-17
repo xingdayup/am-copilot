@@ -1,5 +1,7 @@
 """Amway rank ladder mapped from 职级排序.docx (21 levels, 1-based)."""
 
+import re
+
 RANK_ORDER = [
     "菁英创客",
     "营销助理",
@@ -62,7 +64,6 @@ def rank_to_idx(text: str) -> int | None:
     if not text:
         return None
     text = str(text).strip()
-    # Strip modifiers often seen in data
     text = text.replace("新晋", "").strip()
 
     if text in _NAME_TO_IDX:
@@ -73,11 +74,44 @@ def rank_to_idx(text: str) -> int | None:
     if text in RANK_COLLOQUIAL:
         return _NAME_TO_IDX[RANK_COLLOQUIAL[text]]
 
-    # Partial containment (e.g. "创办人营销总监 / 曾达D.DIA")
-    for name, idx in _NAME_TO_IDX.items():
+    for name, idx in sorted(_NAME_TO_IDX.items(), key=lambda x: -len(x[0])):
         if name in text:
             return idx
-    for abbr, name in RANK_ABBR.items():
-        if abbr in upper:
+    for abbr, name in sorted(RANK_ABBR.items(), key=lambda x: -len(x[0])):
+        if re.search(r"(?<![A-Z0-9.])" + re.escape(abbr) + r"(?![A-Z0-9.])", upper):
             return _NAME_TO_IDX[name]
     return None
+
+
+def parse_rank_filter(expr: str) -> tuple[int | None, int | None]:
+    """Parse a natural rank constraint into an inclusive 1-based (min_idx, max_idx) range.
+
+    Examples:
+      "EM以下" -> (1, 7)
+      "EM及以下" -> (1, 8)
+      "EM以上" -> (8, 21)
+      "低职级" -> (1, 7)
+      "高职级" / "资深" -> (10, 21)
+      "高级营销经理" -> (10, 10)
+    """
+    if not expr:
+        return (None, None)
+    s = str(expr).strip()
+    if any(k in s for k in ("低职级", "新晋", "初级", "腰部以下")):
+        return (1, 7)
+    if any(k in s for k in ("高职级", "高层", "头部")):
+        return (10, 21)
+
+    idx = rank_to_idx(s)
+    if idx is None:
+        return (None, None)
+
+    if "及以下" in s or "以内" in s or "<=" in s or "≤" in s:
+        return (1, idx)
+    if "以下" in s or "低于" in s or "<" in s:
+        return (1, idx - 1)
+    if "高于" in s or (">" in s and ">=" not in s):
+        return (idx + 1, len(RANK_ORDER))
+    if "以上" in s or ">=" in s or "≥" in s:
+        return (idx, len(RANK_ORDER))
+    return (idx, idx)

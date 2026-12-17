@@ -1,4 +1,54 @@
-const API_BASE = import.meta.env.VITE_API_BASE || "http://localhost:8000/api";
+const API_BASE = import.meta.env.VITE_API_BASE || "/api";
+
+async function parseJsonOrThrow(res, fallbackPrefix) {
+  if (!res.ok) {
+    let detail = `HTTP ${res.status}`;
+    try {
+      const err = await res.json();
+      if (err?.detail) detail = err.detail;
+    } catch {
+      // ignore
+    }
+    throw new Error(`${fallbackPrefix}：${detail}`);
+  }
+  return res.json();
+}
+
+export async function fetchStats() {
+  const res = await fetch(`${API_BASE}/stats`);
+  return parseJsonOrThrow(res, "获取统计失败");
+}
+
+export async function fetchTopics() {
+  return parseJsonOrThrow(await fetch(`${API_BASE}/topics`), "主题加载失败");
+}
+
+export async function fetchCases(params = {}) {
+  const sp = new URLSearchParams();
+  Object.entries(params).forEach(([k, v]) => {
+    if (v !== undefined && v !== null && v !== "" && v !== false) {
+      sp.set(k, String(v));
+    }
+  });
+  const res = await fetch(`${API_BASE}/cases?${sp.toString()}`);
+  return parseJsonOrThrow(res, "获取案例列表失败");
+}
+
+export async function fetchCaseDetail(caseId) {
+  const res = await fetch(`${API_BASE}/cases/${encodeURIComponent(caseId)}`);
+  return parseJsonOrThrow(res, "读取案例原档失败");
+}
+
+export async function fetchMaterials(params = {}) {
+  const sp = new URLSearchParams();
+  Object.entries(params).forEach(([k, v]) => {
+    if (v !== undefined && v !== null && v !== "") {
+      sp.set(k, String(v));
+    }
+  });
+  const res = await fetch(`${API_BASE}/materials?${sp.toString()}`);
+  return parseJsonOrThrow(res, "检索物料库失败");
+}
 
 export async function sendChat(message, conversationId) {
   const res = await fetch(`${API_BASE}/chat`, {
@@ -6,7 +56,7 @@ export async function sendChat(message, conversationId) {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ message, conversation_id: conversationId }),
   });
-  return res.json();
+  return parseJsonOrThrow(res, "请求失败");
 }
 
 export async function sendChatStream(message, conversationId, handlers) {
@@ -16,7 +66,14 @@ export async function sendChatStream(message, conversationId, handlers) {
     body: JSON.stringify({ message, conversation_id: conversationId }),
   });
   if (!res.ok || !res.body) {
-    throw new Error(`chat stream failed: ${res.status}`);
+    let detail = `HTTP ${res.status}`;
+    try {
+      const errJson = await res.json();
+      if (errJson?.detail) detail = errJson.detail;
+    } catch {
+      // ignore
+    }
+    throw new Error(`流式检索失败：${detail}`);
   }
 
   const reader = res.body.getReader();
@@ -52,14 +109,20 @@ export async function sendChatStream(message, conversationId, handlers) {
   }
 }
 
+export async function previewCase(rawText) {
+  const res = await fetch(API_BASE + "/preview_case", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ raw_text: rawText }),
+  });
+  return parseJsonOrThrow(res, "无法预览");
+}
+
 export async function addCase(rawText) {
   const res = await fetch(`${API_BASE}/add_case`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ raw_text: rawText }),
   });
-  if (!res.ok) {
-    throw new Error(`add_case failed: ${res.status}`);
-  }
-  return res.json();
+  return parseJsonOrThrow(res, "入库失败");
 }

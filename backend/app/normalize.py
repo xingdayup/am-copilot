@@ -17,4 +17,5 @@ def tokenize_bigrams(text: str) -> List[str]:
     out = []
     for seg in re.findall(r"[一-鿿]+", str(text)):
         out += [seg[i:i+2] for i in range(len(seg)-1)] or [seg]
+    out.extend(re.findall(r"[a-z]+[0-9]*|[0-9]+(?:\.[0-9]+)?", str(text).lower()))
     return out

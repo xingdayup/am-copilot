@@ -124,7 +124,7 @@ async def extract_experiences(segment_ids: list):
 
     with get_conn() as conn:
         rows = conn.execute(
-            "SELECT id, case_id, text FROM segments WHERE doc_type != 'intro_only' AND id IN (%s)" % ",".join("?" * len(segment_ids)),
+            "SELECT id, case_id, text FROM segments WHERE doc_type != 'intro_only' AND case_id IN (SELECT id FROM cases WHERE has_full_text=1) AND id IN (%s)" % ",".join("?" * len(segment_ids)),
             segment_ids
         ).fetchall()
 
@@ -176,10 +176,10 @@ def save_experiences(results: list):
 async def build_embeddings(segment_ids: list):
     with get_conn() as conn:
         rows = conn.execute(
-            "SELECT id, search_text FROM segments WHERE id IN (%s)" % ",".join("?" * len(segment_ids)),
+            "SELECT id, text FROM segments WHERE id IN (%s)" % ",".join("?" * len(segment_ids)),
             segment_ids
         ).fetchall()
-    texts = [r["search_text"] for r in rows]
+    texts = [r["text"] for r in rows]
     batch_size = 32
     all_embeddings = []
     for i in range(0, len(texts), batch_size):
@@ -204,27 +204,43 @@ def build_bm25_index(segment_ids: list, out_path: Path):
     return index
 
 
-async def add_case_from_text(raw_text: str) -> dict:
-    """Parse a raw case text, extract experiences, and store it for immediate retrieval."""
-    import asyncio
-    import uuid
+def preview_case(raw_text: str) -> dict:
+    """Derive the exact profile used for admission without persisting or contacting a model."""
+    from app.knowledge import metadata
 
     text = (raw_text or "").strip()
     if len(text) < 50:
         raise ValueError("原文太短，无法作为案例入库")
+
+    with get_conn() as conn:
+        duplicate = conn.execute("SELECT id FROM cases WHERE content=? LIMIT 1", (text,)).fetchone()
+    if duplicate:
+        raise ValueError(f"已存在相同正文，请先核对档案 {duplicate['id']}")
 
     # Simple rule-based field extraction
     title = ""
     first_line = text.splitlines()[0].strip() if text.splitlines() else ""
     if first_line and len(first_line) <= 60:
         title = first_line
-    leader_match = re.search(r"(?:领导人姓名|分享嘉宾|领导人|主讲人|嘉宾|分享人)[：:\s]+([一-龥]{2,4})", text)
+    leader_match = re.search(r"(?:领导人姓名|姓名|分享嘉宾|领导人|主讲人|嘉宾|分享人)[：: \t]+([一-龥]{2,4})", text)
     leader = leader_match.group(1) if leader_match else ""
-    leaders = normalize_leader_field(leader)
+    city, tier, rank, idx = metadata({"title": title, "intro": text[:200], "leader": leader})
+    return dict(title=title, leader=leader, city=city, city_tier=tier, rank_current=rank, rank_idx=idx)
 
+
+async def add_case_from_text(raw_text: str) -> dict:
+    import uuid
+    text = raw_text.strip()
+    profile = preview_case(text)
+    title, leader = profile["title"], profile["leader"]
+    leaders = normalize_leader_field(leader)
     case_id = "CASE" + uuid.uuid4().hex[:8].upper()
 
     with get_conn() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        existing = conn.execute("SELECT id FROM cases WHERE content=? LIMIT 1", (text,)).fetchone()
+        if existing:
+            raise ValueError(f"已存在相同正文，请先核对档案 {existing['id']}")
         conn.execute(
             "INSERT INTO cases (id, title, intro, content, leader, leaders, city, city_tier, rank_current, rank_idx, doc_type, article_title, has_full_text) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (case_id, title, text[:200], text, leader, json.dumps(leaders, ensure_ascii=False),
@@ -246,10 +262,14 @@ async def add_case_from_text(raw_text: str) -> dict:
         ]
         raw = await chat_completion(images, json_mode=True)
         data = json.loads(raw)
-        extracted = data.get("experiences", [])
+        extracted = data.get("experiences", []) or []
     except Exception:
         extracted = []
 
+    extracted = [item for item in extracted if isinstance(item, dict)
+                 and isinstance(item.get("evidence_quote"), str)
+                 and item["evidence_quote"].strip() and item["evidence_quote"] in text
+                 and isinstance(item.get("insight"), str)]
     if extracted:
         with get_conn() as conn:
             conn.executemany(
@@ -259,9 +279,15 @@ async def add_case_from_text(raw_text: str) -> dict:
             )
             conn.commit()
 
+    from app.knowledge import compile_evidence
+    with get_conn() as conn:
+        compile_evidence(conn, case_id=case_id)
+        card_count = conn.execute("SELECT COUNT(*) FROM experiences WHERE case_id=?", (case_id,)).fetchone()[0]
+        conn.commit()
+
     # Embedding (best effort)
     try:
-        emb = await get_embedding([f"{case_id} {title} {text}"])
+        emb = await get_embedding([text])
         with get_conn() as conn:
             conn.execute("UPDATE segments SET embedding=? WHERE id=?", (json.dumps(emb[0], ensure_ascii=False), segment_id))
             conn.commit()
@@ -273,13 +299,17 @@ async def add_case_from_text(raw_text: str) -> dict:
         "title": title,
         "leader": leader,
         "segment_id": segment_id,
-        "experiences": len(extracted),
+        "experiences": card_count,
     }
 
 
 async def build_index():
     settings = get_settings()
     init_db()
+    # Never silently discard incrementally added archives.
+    with get_conn() as conn:
+        if conn.execute("SELECT 1 FROM cases LIMIT 1").fetchone():
+            raise RuntimeError("Database already contains archives. Use prepare_data.py or build into a new database.")
     # Clear previous build to keep the index idempotent
     with get_conn() as conn:
         conn.execute("DELETE FROM experiences")
@@ -290,11 +320,19 @@ async def build_index():
     segments = build_segments(df)
     segments = filter_segments(segments)
     segment_ids = save_cases_and_segments(df, segments)
-    # Extract experiences
-    results = await extract_experiences(segment_ids)
-    save_experiences(results)
-    # Build embeddings
-    await build_embeddings(segment_ids)
+    if settings.online:
+        results = await extract_experiences(segment_ids)
+        save_experiences(results)
+    from app.knowledge import compile_evidence
+    with get_conn() as conn:
+        compile_evidence(conn)
+        conn.commit()
+        segment_ids = [r[0] for r in conn.execute("SELECT id FROM segments ORDER BY id")]
+    if settings.online:
+        try:
+            await build_embeddings(segment_ids)
+        except Exception as exc:
+            print("Using lexical index:", type(exc).__name__)
     # Build BM25
     build_bm25_index(segment_ids, settings.data_dir / "bm25.pkl")
     # Build materials from other.xlsx if present
@@ -307,7 +345,7 @@ async def build_index():
     # Build dense index files
     with get_conn() as conn:
         rows = conn.execute(
-            "SELECT id, embedding FROM segments WHERE id IN (%s) ORDER BY id" % ",".join("?" * len(segment_ids)),
+            "SELECT id, embedding FROM segments WHERE embedding IS NOT NULL AND id IN (%s) ORDER BY id" % ",".join("?" * len(segment_ids)),
             segment_ids
         ).fetchall()
     ids = [r["id"] for r in rows]

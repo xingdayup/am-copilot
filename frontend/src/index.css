@@ -1,3 +1,302 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+:root {
+  /* Swiss Architectural Porcelain & Botanical Viridian (OKLCH) */
+  --bg: oklch(0.980 0.002 120);
+  --bg-band: oklch(0.956 0.004 165);
+  --surface: oklch(0.998 0.001 120);
+  --surface-raised: oklch(1.0 0 0);
+  --hover: oklch(0.944 0.006 165);
+  --active: oklch(0.922 0.009 165);
+
+  --line: oklch(0.892 0.005 210);
+  --line-strong: oklch(0.795 0.008 210);
+
+  --ink: oklch(0.165 0.010 240);
+  --ink-2: oklch(0.385 0.009 235);
+  --ink-3: oklch(0.555 0.008 230);
+
+  /* Primary Brand: Deep Botanical Viridian */
+  --accent: oklch(0.375 0.088 164);
+  --accent-hover: oklch(0.315 0.082 164);
+  --accent-soft: oklch(0.948 0.018 164);
+  --accent-soft-2: oklch(0.910 0.028 164);
+  --accent-line: oklch(0.815 0.048 164);
+
+  /* Secondary: Burnished Antique Brass (Facts / Materials) */
+  --brass: oklch(0.505 0.105 74);
+  --brass-soft: oklch(0.960 0.022 78);
+  --brass-line: oklch(0.855 0.048 76);
+
+  /* Tertiary: Architectural Cobalt (ABO perspective) */
+  --cobalt: oklch(0.445 0.108 256);
+  --cobalt-soft: oklch(0.952 0.016 256);
+  --cobalt-line: oklch(0.845 0.044 256);
+
+  /* Status */
+  --ok: oklch(0.435 0.095 158);
+  --ok-soft: oklch(0.948 0.020 158);
+  --danger: oklch(0.505 0.165 24);
+  --danger-soft: oklch(0.958 0.022 24);
+
+  /* Crisp Architectural Shadows (restraint over glow) */
+  --shadow-xs: 0 1px 2px oklch(0.16 0.01 240 / 0.04);
+  --shadow-sm: 0 1px 2px oklch(0.16 0.01 240 / 0.04), 0 6px 18px -8px oklch(0.16 0.01 240 / 0.08);
+  --shadow-md: 0 2px 6px oklch(0.16 0.01 240 / 0.06), 0 16px 36px -12px oklch(0.16 0.01 240 / 0.12);
+  --shadow-drawer: -12px 0 40px -10px oklch(0.14 0.01 240 / 0.18);
+
+  /* Motion Curves */
+  --ease-out-quart: cubic-bezier(0.25, 1, 0.5, 1);
+  --ease-out-quint: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+
+  /* Typography */
+  --font-serif: "Songti SC", "Noto Serif SC", "Source Han Serif SC", "STSong", "SimSun", Georgia, serif;
+  --font-sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "HarmonyOS Sans SC", "Hiragino Sans GB", "Microsoft YaHei", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", "SF Mono", Menlo, Consolas, monospace;
+}
+
+[data-theme="dark"] {
+  --bg: oklch(0.145 0.007 240);
+  --bg-band: oklch(0.175 0.008 235);
+  --surface: oklch(0.185 0.008 235);
+  --surface-raised: oklch(0.215 0.009 235);
+  --hover: oklch(0.232 0.009 230);
+  --active: oklch(0.265 0.011 225);
+
+  --line: oklch(0.262 0.009 230);
+  --line-strong: oklch(0.355 0.011 225);
+
+  --ink: oklch(0.955 0.004 120);
+  --ink-2: oklch(0.835 0.006 140);
+  --ink-3: oklch(0.685 0.008 200);
+
+  --accent: oklch(0.685 0.105 164);
+  --accent-hover: oklch(0.735 0.102 164);
+  --accent-soft: oklch(0.245 0.032 164);
+  --accent-soft-2: oklch(0.295 0.042 164);
+  --accent-line: oklch(0.425 0.068 164);
+
+  --brass: oklch(0.755 0.108 76);
+  --brass-soft: oklch(0.255 0.034 74);
+  --brass-line: oklch(0.420 0.065 74);
+
+  --cobalt: oklch(0.720 0.105 256);
+  --cobalt-soft: oklch(0.245 0.032 256);
+  --cobalt-line: oklch(0.400 0.066 256);
+
+  --ok: oklch(0.695 0.105 158);
+  --ok-soft: oklch(0.245 0.032 158);
+  --danger: oklch(0.685 0.160 24);
+  --danger-soft: oklch(0.255 0.045 24);
+
+  --shadow-xs: 0 1px 2px oklch(0.05 0.005 240 / 0.4);
+  --shadow-sm: 0 2px 8px oklch(0.05 0.005 240 / 0.45);
+  --shadow-md: 0 6px 24px oklch(0.04 0.005 240 / 0.55);
+  --shadow-drawer: -16px 0 48px -8px oklch(0.03 0.005 240 / 0.72);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+}
+
+body {
+  font-family: var(--font-sans);
+  background: var(--bg);
+  color: var(--ink);
+  font-size: 14px;
+  line-height: 1.6;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  transition: background-color 220ms var(--ease-out-quart), color 220ms var(--ease-out-quart);
+}
+
+.font-serif-display {
+  font-family: var(--font-serif);
+}
+
+code,
+pre,
+.font-mono {
+  font-family: var(--font-mono);
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 3px;
+}
+
+/* Editorial expanding top accent hairline on hover */
+.swiss-card {
+  position: relative;
+  overflow: hidden;
+  transition: background-color 180ms var(--ease-out-quart), border-color 180ms var(--ease-out-quart),
+    transform 180ms var(--ease-out-expo);
+}
+
+.swiss-card::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: var(--accent);
+  transform: scaleX(0);
+  transform-origin: left center;
+  transition: transform 260ms var(--ease-out-expo);
+}
+
+.swiss-card:hover::before {
+  transform: scaleX(1);
+}
+
+.swiss-card:hover {
+  background: var(--surface-raised);
+  border-color: var(--line-strong);
+}
+
+/* Tactile micro-interaction */
+.pressable {
+  transition: transform 140ms var(--ease-out-quart), background-color 160ms var(--ease-out-quart),
+    border-color 160ms var(--ease-out-quart), color 160ms var(--ease-out-quart);
+}
+
+.pressable:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+/* Animations */
+@keyframes fadeSlideUp {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes drawerIn {
+  from {
+    transform: translateX(100%);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+
+@keyframes caretBlink {
+  0%,
+  45% {
+    opacity: 1;
+  }
+  55%,
+  100% {
+    opacity: 0.12;
+  }
+}
+
+@keyframes progressSlide {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(260%);
+  }
+}
+
+@keyframes citePulse {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in oklch, var(--accent) 50%, transparent);
+  }
+  40% {
+    box-shadow: 0 0 0 5px color-mix(in oklch, var(--accent) 18%, transparent);
+  }
+  100% {
+    box-shadow: 0 0 0 0 transparent;
+  }
+}
+
+.animate-fade-up {
+  animation: fadeSlideUp 260ms var(--ease-out-expo) both;
+}
+
+.animate-fade-in {
+  animation: fadeIn 180ms var(--ease-out-quart) both;
+}
+
+.animate-drawer-in {
+  animation: drawerIn 300ms var(--ease-out-expo) both;
+}
+
+.animate-cite-pulse {
+  animation: citePulse 850ms var(--ease-out-expo);
+}
+
+.stream-caret {
+  display: inline-block;
+  width: 2px;
+  height: 1.05em;
+  margin-left: 3px;
+  vertical-align: -0.15em;
+  background: var(--accent);
+  animation: caretBlink 850ms ease-in-out infinite;
+}
+
+.rail-progress {
+  position: relative;
+  overflow: hidden;
+}
+
+.rail-progress::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 38%;
+  background: var(--accent);
+  animation: progressSlide 1.4s var(--ease-out-quart) infinite;
+}
+
+.stagger-1 {
+  animation-delay: 45ms;
+}
+.stagger-2 {
+  animation-delay: 90ms;
+}
+.stagger-3 {
+  animation-delay: 135ms;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

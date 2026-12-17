@@ -1,62 +1,36 @@
-# AM Copilot Backend
+# AM Copilot 后端
 
-FastAPI + LangGraph 的案例经验检索后端。
+运行环境和启动命令见[根目录指南](../README.md)。在仓库根目录将 PYTHONPATH 指向 backend。原始数据、密钥和逐题运行记录必须保留在版本库外。
 
-## 结构
+| 路径 | 作用 |
+|---|---|
+| app/main.py 与 pipeline.py | FastAPI，普通问答与流式问答，预览、录入和档案访问 |
+| app/diagnosis.py、rank.py | 人物、意图、术语解析与职级区间 |
+| app/knowledge.py、ingestion.py | 数据清理、原文摘录、主题、同文检查与增量入库 |
+| app/retrieval/archive.py | 档案排序，人物和主题分组，筛选后读取原文 |
+| app/material_index.py、industry.py | 内部文章和附件，可选的隔离行业检索 |
+| app/agent_nodes.py、graph.py | 诊断、调用、停止与记录。普通请求经过 LangGraph，流式请求顺序复用相同节点和回答函数 |
+| app/generation.py、evidence_brief.py | 选择证据、校验引用和分开呈现对比对象 |
+| scripts/build_index.py、prepare_data.py | 新建与迁移，两种场景分开使用 |
+| scripts/sample_data.py、serve.py | 虚构样例和本机演示 |
+| scripts/eval_run.py、verify_eval.py | 真实请求流程跑批、检查工作簿完整性与引用 |
+| scripts/judge.py、eval_metrics.py | 按题集规则复评和汇总。可传 --tokenizer 指定本地 tokenizer.json，需要另装 tokenizers |
+| scripts/review_packet.py | 生成含受限原文的离线抽检表，只供获授权人员使用 |
+| scripts/replay_renderer.py | 使用保存的原文选择记录复核呈现规则，继承旧耗时，不计作另一次完整实跑 |
 
-```
-app/
-  main.py             # FastAPI 入口，/api/chat 与 /api/add_case
-  config.py           # 环境配置（.env）
-  database.py         # SQLite schema 与连接
-  graph.py            # LangGraph 状态机：diagnose → retrieve → generate
-  agent_state.py      # 图状态定义
-  agent_nodes.py      # 三个节点实现（意图分流、检索、生成）
-  diagnosis.py        # LLM 诊断：意图识别 + 核心问题 + 硬条件
-  generation.py       # LLM 生成：三段式备课回答
-  ingestion.py        # 离线建库 + 新增案例（add_case_from_text）
-  segmentation.py     # 文档分型与切分（AM/ABO 报告按章节、视频问答按题）
-  normalize.py        # 人名解析、中文 bigram 分词
-  material_index.py   # other.xlsx 物料索引 + 案例↔物料关联
-  retrieval/
-    bm25.py           # 字符 bigram BM25
-    dense.py          # bge-m3 API 向量检索
-    index.py          # RRF 混合检索（每次请求从 SQLite 内存重建）
-    person.py         # 人名精确查询
-scripts/
-  build_index.py      # 一键建库：清洗→分段→抽经验→向量→物料
-  eval_run.py         # 评测集跑批（增量落盘、失败重试）
-tests/                # pytest 单测
-```
+### 模型复评：先试一题，再续跑
 
-## 数据流
+`judge.py` 只读已保存的回答；通过验证证书的标准 HTTPS 客户端向配置的网关评分，不改变应用的模型或连接方式。沿用根目录指南的 PowerShell 环境，将 `$run` 设为待复评的运行文件：
 
-- **案例库** `cases`：`case.csv` 全部 374 行（去空壳、正文哈希去重）。
-- **经验库** `segments`/`experiences`：只从 `am_report`、`abo_report`、`video_qa` 三类抽取。
-- **物料库** `materials` + `case_material_links`：来自 `other.xlsx`，按标题精确匹配关联；回答只提示「相关物料见 CASE_ID」。
-
-## 常用命令
-
-```bash
-# 启动
-docker compose up --build -d
-
-# 建库（一次性，会清空并按 case.csv 重建）
-docker compose exec backend python -m scripts.build_index
-
-# 单测
-docker compose exec backend pytest tests/ -v
-
-# 评测跑批
-docker compose exec backend python -m scripts.eval_run --out /app/data/eval/output.json
-docker compose exec backend python -m scripts.eval_run --limit 10        # 只跑前 10 题
+```powershell
+$run = 'backend/data/eval/w4_v021.json'
+& $py -m scripts.judge $run --model deepseek-v4.1-flash --only case-02 --workers 1
+# 单题有有效评分后，去掉 --only；无需再付费评同一题
+& $py -m scripts.judge $run --model deepseek-v4.1-flash --workers 1
+# 系统 HTTPS 代理（如 127.0.0.1:7890）连接失败时，显式直连网关重试：
+& $py -m scripts.judge $run --model deepseek-v4.1-flash --workers 1 --direct
 ```
 
-## 环境变量（.env）
+`--model` 只覆盖裁判模型。程序按评分细则、该题的回答与证据、裁判模型计算指纹，跳过已成功且指纹相同的题。连接不稳时先串行续跑：脚本默认沿用系统代理和证书校验，只对发送 POST 前的短暂建连错误最多重试两次；连接失败时若检测到系统 HTTPS 代理，提示可加 `--direct` 直连网关。证书校验失败、网关拒绝或请求发出后中断均不自动重发，保留断点并暂停。持续出现连接错误时请先检查当前网络及系统 HTTPS 代理，不要循环重跑。要比较不同裁判模型的成绩，请用 `--out` 为每个模型另存文件。
 
-```text
-DEEPSEEK_API_KEY=...
-DEEPSEEK_BASE_URL=https://exchange.szdeepdata.cn/v1
-LLM_MODEL=deepseek-v4.1-flash-v2
-EMBEDDING_MODEL=kinfra-text-embedding-0.6b
-```
+验收口径、误差、可复核范围见[评测报告](../docs/eval/W4-评测分析报告.md)。

@@ -1,11 +1,9 @@
 import json
-import numpy as np
-from pathlib import Path
 from typing import List
 
-from app.config import get_settings
+import numpy as np
+
 from app.llm_client import get_embedding
-from app.database import get_conn
 
 
 class DenseIndex:
@@ -18,7 +16,9 @@ class DenseIndex:
             self.norm = embeddings
 
     async def search(self, query: str, k: int = 20) -> List[int]:
-        q_emb = np.array((await get_embedding([query]))[0])
+        if not self.ids or not self.embeddings.size:
+            return []
+        q_emb = np.array((await get_embedding([query], timeout_seconds=12.0))[0])
         q_norm = q_emb / (np.linalg.norm(q_emb) + 1e-10)
         scores = self.norm @ q_norm
         top = scores.argsort()[::-1][:k]

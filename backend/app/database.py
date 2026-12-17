@@ -43,6 +43,11 @@ CREATE TABLE IF NOT EXISTS experiences (
     confidence TEXT
 );
 
+CREATE TABLE IF NOT EXISTS evidence_topics (
+    case_id TEXT, field TEXT, offset INTEGER, topic TEXT, quote TEXT,
+    PRIMARY KEY(case_id,field,offset,topic)
+);
+
 CREATE TABLE IF NOT EXISTS aliases (
     name TEXT PRIMARY KEY,
     canonical_leader TEXT,
@@ -78,7 +83,14 @@ def get_conn():
 
 
 def get_db_path() -> str:
-    return get_settings().database_url.replace("sqlite:///", "/")
+    settings = get_settings()
+    url = settings.database_url
+    if not url:
+        return str(settings.data_dir / "am_copilot.sqlite3")
+    if url.startswith("sqlite:///"):
+        path = url.removeprefix("sqlite:///")
+        return path if Path(path).is_absolute() else "/" + path
+    return url
 
 
 def init_db():

@@ -3,6 +3,7 @@ from typing import List, Optional, Dict, Any
 
 
 class Diagnosis(BaseModel):
+    intent: str = "advise"
     core_problems: List[str]
     strengths: List[str]
     hard_filters: Dict[str, Any]
