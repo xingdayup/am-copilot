@@ -355,3 +355,55 @@ def test_explanation_avoids_joining_causes(data):
     assert "当事人确认" in r.answer
     assert len(r.trace["steps"][-1]["detail"]["selected"]) == 1
 
+
+def test_offline_coaching_keeps_sources_separate(data):
+    reply = ask("林知夏如何用读书会邀请新朋友？")
+    advice, appendix = reply.answer.split("## 案例原档摘录")
+    assert "## 辅导步骤" in advice and "## 可以这样问 ABO" in advice
+    assert "## 下次怎么复盘" in advice and "## 可借鉴的做法" in advice
+    assert "原文依据" not in advice and "原文依据" in appendix
+    assert "CASE000000" in appendix and "CASE000001" not in appendix
+    assert "## 辅导步骤" not in ask("林雨的做法").answer
+    assert "## 辅导步骤" not in ask("林知夏所属城市").answer
+
+
+def test_offline_followup_respects_person(data):
+    initial = ask("林知夏如何用读书会邀请新朋友？")
+    script = ask("给我一段沟通话术", initial.conversation_id)
+    assert "## 开场话术" in script.answer and "CASE000000" in script.answer
+    assert "CASE000001" not in script.answer
+    review = ask("林知夏读书会怎么复盘？")
+    assert "## 本次复盘重点" in review.answer
+
+
+def test_guides_depend_on_scenario(data):
+    invite = ask("读书会怎么邀请新朋友？").answer
+    engagement = ask("读书会如何带动互动？").answer
+    assert "邀请人" in invite and "首次发言" in engagement
+    assert "首次发言" not in invite and "## 下次怎么复盘" in engagement
+
+
+def test_do_not_recommend_incomplete_or_negative_clauses():
+    from app.coaching import anchor, transfers
+    sample = {"evidence_quote": "在城市群的帮助下，不建议邀请新朋友来参加读书会。"}
+    assert not anchor(sample, "如何邀请新朋友参加读书会")
+    assert not list(transfers([sample], "如何邀请新朋友参加读书会"))
+
+
+
+def test_anchor_stays_in_the_requested_activity():
+    from app.coaching import anchor
+    span = {"evidence_quote": "线上读书会，从骨干先开始学习，再向伙伴推广；之后再让骨干尝试开播。"}
+    assert anchor(span, "读书会如何培养骨干") == "从骨干先开始学习"
+
+
+def test_inviting_members_to_share_is_engagement():
+    from app.coaching import guide_for
+    guide = guide_for("提炼案例做法", [{"evidence_quote": "早餐社群邀请老成员分享备餐过程。"}])
+    assert "首次发言" in guide.review
+
+
+def test_anchor_prioritizes_the_requested_action():
+    from app.coaching import anchor
+    e = {"evidence_quote": "读书会开始时，老伙伴轮流领读，新朋友很少说话。小张邀请每位老伙伴带一位朋友来。"}
+    assert anchor(e, "如何用读书会吸引新朋友") == "小张邀请每位老伙伴带一位朋友来"

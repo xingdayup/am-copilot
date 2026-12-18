@@ -21,6 +21,7 @@ node_modules/
 dist/
 build/
 .next/
+.vite/
 
 # 日志与本地数据
 data/raw/

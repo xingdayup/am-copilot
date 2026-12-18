@@ -132,7 +132,7 @@ def shortlist(rows, weighted, parts, vec, person="", text="", limit=5):
     return (picked + rest)[:limit]
 
 
-def read_passages(row, query, weights, subject="", limit=3):
+def read_passages(row, query, weights, subject="", limit=3, prefer_actions=False):
     """All excerpt offsets are relative to their own, unmodified case field."""
     cid = row["id"]
     member = subject or ("、".join(row["members"]) if len(row["members"])>1 else row["leader"]) or "未署名"
@@ -178,6 +178,10 @@ def read_passages(row, query, weights, subject="", limit=3):
                 score += 24
             if re.search("群.{0,6}群", query) and "群" in quote and re.search("目的|承接|负责|适合|跟进|转化|运营|分流", quote):
                 score += 5
+            if prefer_actions and field == "content":
+                score += 4
+                if re.search("邀请|邀约|领读|轮流|演练|骨干|示范|复盘|引导|提问|搭建|组织|跟进|回访|共读|调整|分享|落地|实践|设计|培养", quote):
+                    score += 5
             if field == "intro":
                 score += .8
             if quote.endswith(("?", "？")) or re.match(r"^\d+、.+[（(]领导人", quote):
@@ -334,7 +338,9 @@ async def retrieve_cases(plan, log):
         if row["has_full_text"] and row["id"] not in details:
             details.append(row["id"])
         span_weights = {**weighted, side: 35} if side and not subject else weighted
-        spans = read_passages(row, text, span_weights, subject, limit=4 if people else 3)
+        spans = read_passages(row, text, span_weights, subject,
+                              limit=6 if hf.get("case_ids") else 4 if people else 3,
+                              prefer_actions=bool(hf.get("case_ids")))
         if requested_groups:
             spans = [e for e in spans if side in e["evidence_quote"] and len(e["evidence_quote"]) >= 20]
         for e in spans:

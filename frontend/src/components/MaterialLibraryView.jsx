@@ -39,22 +39,22 @@ export default function MaterialLibraryView({ onAskAboutMaterial }) {
     <div className="h-full flex flex-col min-h-0" style={{ background: "var(--bg)" }}>
       {/* Header + Search */}
       <div
-        className="px-5 sm:px-10 py-5 shrink-0"
+        className="px-4 sm:px-6 py-4 shrink-0"
         style={{
           background: "var(--surface)",
           borderBottom: "1px solid var(--line)",
         }}
       >
-        <div className="max-w-[1200px] mx-auto space-y-3.5">
+        <div className="max-w-[1080px] mx-auto space-y-3">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <div>
               <span
                 className="font-mono text-[11px] font-bold tracking-[0.12em] uppercase mr-2.5"
-                style={{ color: "var(--brass)" }}
+                style={{ color: "var(--accent)" }}
               >
-                CMS MATERIALS
+                物料库
               </span>
-              <span className="font-serif-display text-[18px] font-bold" style={{ color: "var(--ink)" }}>
+              <span className="font-serif-display text-[16px] font-bold" style={{ color: "var(--ink)" }}>
                 内部物料与历史活动资料库
               </span>
             </div>
@@ -107,8 +107,8 @@ export default function MaterialLibraryView({ onAskAboutMaterial }) {
       </div>
 
       {/* Results Grid */}
-      <div className="flex-1 min-h-0 overflow-y-auto px-5 sm:px-10 py-6">
-        <div className="max-w-[1200px] mx-auto">
+      <div className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-6 py-5">
+        <div className="max-w-[1080px] mx-auto">
           {loading ? (
             <div className="font-mono text-[12.5px] py-8" style={{ color: "var(--ink-3)" }}>
               正在检索 CMS 物料索引...
@@ -122,7 +122,7 @@ export default function MaterialLibraryView({ onAskAboutMaterial }) {
               {items.map((item) => (
                 <article
                   key={item.id}
-                  className="swiss-card rounded-[4px] p-5 flex flex-col justify-between gap-4"
+                  className="swiss-card rounded-[6px] p-4 flex flex-col justify-between gap-3.5"
                   style={{
                     background: "var(--surface)",
                     border: "1px solid var(--line)",
@@ -151,7 +151,7 @@ export default function MaterialLibraryView({ onAskAboutMaterial }) {
                     </div>
 
                     <h3
-                      className="font-serif-display text-[15.5px] font-bold leading-snug line-clamp-2"
+                      className="font-serif-display text-[15px] font-bold leading-snug line-clamp-2"
                       style={{ color: "var(--ink)" }}
                     >
                       {item.material_title || "未命名物料"}
@@ -190,7 +190,7 @@ export default function MaterialLibraryView({ onAskAboutMaterial }) {
                       className="pressable text-[12px] font-semibold inline-flex items-center gap-1"
                       style={{ color: "var(--accent)" }}
                     >
-                      <span>生成备课思路</span>
+                      <span>提炼辅导要点</span>
                       <ArrowUpRight size={13} />
                     </button>
                   </div>
