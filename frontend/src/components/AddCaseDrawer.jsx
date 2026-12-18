@@ -206,7 +206,7 @@ export default function AddCaseDrawer({ open, onClose, onSubmit, onSearchNewCase
                     案例已完成入库与索引更新
                   </div>
                   <div className="text-[12px]" style={{ color: "var(--ink-2)" }}>
-                    现已可在备课台与案例档案中即时检索
+                    现已可在赋能工作台与案例档案中即时检索
                   </div>
                 </div>
               </div>
@@ -258,7 +258,7 @@ export default function AddCaseDrawer({ open, onClose, onSubmit, onSearchNewCase
                 }}
               >
                 <Search size={14} />
-                <span>立即在备课台检索此案例</span>
+                <span>立即在赋能工作台检索此案例</span>
               </button>
             </div>
           )}

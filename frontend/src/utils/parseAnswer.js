@@ -265,18 +265,30 @@ export function parseExecutiveBrief(text) {
   return { summary, blocks };
 }
 
-export function formatCoachingBrief(question, answer, trace) {
-  const diag = trace?.steps?.find((s) => s.step === "diagnose")?.detail;
-  const citations = extractCitations(answer);
-  const lines = ["【AM COPILOT 战略备课简报】", `提问：${question}`];
-  if (diag?.core_problems?.length) {
-    lines.push(`聚焦问题：${diag.core_problems.join(" / ")}`);
-  }
-  if (citations.length) {
-    lines.push(
-      `引用档案：${citations.map((c) => `${c.caseId}${c.leader ? `(${c.leader})` : ""}`).join("、")}`
-    );
-  }
-  lines.push("", answer || "");
-  return lines.join("\n");
+// Keep quotations in the full transcript for verification, including older conversations.
+export function mainAnswer(text = "") {
+  let evidence = false;
+  return text.split("\n").filter(line => {
+    if (line.startsWith("## ")) {
+      evidence = /^## (案例原档摘录|做法与案例依据|案例对照)\s*$/.test(line);
+    } else if (evidence && /^(本次只检索|外部检索|资料读取暂时失败)/.test(line)) {
+      evidence = false;
+    }
+    return !evidence;
+  }).join("\n").trim();
+}
+
+export function sourceQuotes(brief, id) {
+  const steps = brief?.trace?.steps || [];
+  const evidence = steps.find(s => s.step === "retrieve")?.detail?.evidence || [];
+  const selected = steps.find(s => s.step === "generate")?.detail?.selected;
+  return evidence.filter(e => e.case_id === id && (selected
+    ? selected.some(s => s.case_id === id && s.field === e.field && s.offset === e.offset)
+    : brief.text.includes(e.evidence_quote)));
+}
+
+export function copyText(answer) {
+  return mainAnswer(answer).split("\n").map(line => tokenizeInline(line)
+    .map(t => t.type === "citation" ? "" : t.value).join("").trimEnd()
+    .replace(/^## |^> /,"")).join("\n").replace(/\n{3,}/g,"\n\n");
 }

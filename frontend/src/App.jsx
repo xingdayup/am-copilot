@@ -13,7 +13,7 @@ const STORAGE_THEME_KEY = "am_copilot_theme_v2";
 function createBlankSession() {
   return {
     id: `sess_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
-    title: "新备课简报",
+    title: "新对话",
     conversationId: null,
     lastIntent: null,
     messages: [],
@@ -47,7 +47,7 @@ export default function App() {
   const [dossierOpen, setDossierOpen] = useState(() =>
     typeof window !== "undefined" ? window.innerWidth >= 1024 : true
   );
-  const [dossierTab, setDossierTab] = useState("trace"); // reader | sources | trace
+  const [dossierTab, setDossierTab] = useState("sources"); // reader | sources | trace
   const [activeCaseId, setActiveCaseId] = useState(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [streaming, setStreaming] = useState(false);
@@ -108,6 +108,10 @@ export default function App() {
   }, [sessions, streaming]);
 
   useEffect(() => {
+    setDossierTab("sources");
+    setActiveCaseId(null);
+    setDraftInput("");
+    if (window.innerWidth < 1024) setDossierOpen(false);
     const assistants = (activeSession?.messages || []).filter((m) => m.role === "assistant");
     if (assistants.length > 0) {
       setSelectedBriefId(assistants[assistants.length - 1].id);
@@ -130,7 +134,7 @@ export default function App() {
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [streaming]);
+  }, [streaming, sessions]);
 
   function notify(message, type = "success") {
     setToast({ message, type });
@@ -144,9 +148,10 @@ export default function App() {
 
   function handleNewSession() {
     if (streaming) {
-      notify("请等待当前简报生成完成", "info");
+      notify("请等待当前回答生成完成", "info");
       return;
     }
+    setDraftInput("");
     const empty = sessions.find((s) => s.messages.length === 0);
     if (empty) {
       setActiveSessionId(empty.id);
@@ -208,7 +213,9 @@ export default function App() {
     }));
 
     setSelectedBriefId(assistantMsgId);
-    setDossierTab("trace");
+    setActiveCaseId(null);
+    setDossierTab("sources");
+    setDraftInput("");
     setStreaming(true);
 
     const patchAssistant = (patchFn) => {
@@ -304,11 +311,10 @@ export default function App() {
   }
 
   return (
-    <div className="flex flex-col h-screen w-screen overflow-hidden" style={{ background: "var(--bg)" }}>
+    <div className="flex flex-col h-dvh w-full overflow-hidden" style={{ background: "var(--bg)" }}>
       <Masthead
         activeView={activeView}
         onViewChange={setActiveView}
-        stats={stats}
         sessions={sessions}
         activeSessionId={activeSession?.id}
         onSelectSession={(id) => {
@@ -325,6 +331,7 @@ export default function App() {
       <main className="flex-1 min-h-0 overflow-hidden">
         {activeView === "briefing" && (
           <BriefingDesk
+            key={activeSession.id}
             stats={stats}
             messages={activeSession?.messages || []}
             streaming={streaming}
@@ -334,6 +341,10 @@ export default function App() {
             selectedBriefId={selectedBriefId}
             onSelectBrief={(id, openDossier = false) => {
               setSelectedBriefId(id);
+              if (id !== selectedBriefId) {
+                setDossierTab("sources");
+                setActiveCaseId(null);
+              }
               if (openDossier) setDossierOpen(true);
             }}
             dossierOpen={dossierOpen}

@@ -190,7 +190,7 @@ export default function MaterialLibraryView({ onAskAboutMaterial }) {
                       className="pressable text-[12px] font-semibold inline-flex items-center gap-1"
                       style={{ color: "var(--accent)" }}
                     >
-                      <span>生成备课思路</span>
+                      <span>提炼辅导要点</span>
                       <ArrowUpRight size={13} />
                     </button>
                   </div>

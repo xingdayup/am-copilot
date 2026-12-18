@@ -25,6 +25,7 @@ const DOC_FILTERS = [
 ];
 
 export default function CaseArchiveView({ onAskAboutCase }) {
+  const [reading, setReading] = useState(false);
   const [page, setPage] = useState(0);
   const [topics, setTopics] = useState([]);
   const [topic, setTopic] = useState("");
@@ -106,10 +107,10 @@ export default function CaseArchiveView({ onAskAboutCase }) {
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <span className="font-mono text-[11px] font-bold tracking-[0.12em] uppercase mr-2.5" style={{ color: "var(--accent)" }}>
-                CASE ARCHIVE
+                案例库
               </span>
               <span className="font-serif-display text-[17px] font-bold" style={{ color: "var(--ink)" }}>
-                内部案例档案目录
+                一线案例
               </span>
             </div>
             <span className="font-mono text-[12px]" style={{ color: "var(--ink-3)" }}>
@@ -196,7 +197,7 @@ export default function CaseArchiveView({ onAskAboutCase }) {
                   <button
                     key={item.id}
                     type="button"
-                    onClick={() => setSelectedId(item.id)}
+                    onClick={() => {setSelectedId(item.id);setReading(true)}}
                     className="w-full text-left px-5 sm:px-8 py-3.5 flex items-start justify-between gap-4 transition-colors duration-150"
                     style={{
                       background: active ? "var(--accent-soft)" : "transparent",
@@ -272,12 +273,13 @@ export default function CaseArchiveView({ onAskAboutCase }) {
 
       {/* Right: Persistent Case Dossier Reader */}
       <aside
-        className="hidden lg:flex w-[460px] shrink-0 flex-col h-full"
+        className={`${reading ? "fixed inset-0 z-40 flex w-full" : "hidden"} lg:static lg:flex lg:w-[460px] shrink-0 flex-col h-full`}
         style={{
           background: "var(--surface)",
           borderLeft: "1px solid var(--line)",
         }}
       >
+        <button className="lg:hidden p-3 border-b text-left" onClick={()=>setReading(false)}>← 返回案例库</button>
         {detailLoading ? (
           <div className="p-6 font-mono text-[12.5px]" style={{ color: "var(--ink-3)" }}>
             正在载入案例详情...
@@ -308,7 +310,7 @@ export default function CaseArchiveView({ onAskAboutCase }) {
                     color: "var(--surface)",
                   }}
                 >
-                  <span>以此案例发起备课</span>
+                  <span>提炼案例做法</span>
                   <ArrowUpRight size={13} />
                 </button>
               </div>

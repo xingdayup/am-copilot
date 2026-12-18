@@ -105,7 +105,8 @@ def _fallback_diagnose(msg):
     elif len(leaders) >= 2 or re.search("对比|区别|有什么不同|差异|比较一下", msg):
         intent = "compare"
         parts = re.split(r"与|和|及|、|相比|vs", re.sub(r"^(?:对比|比较)(?:一下)?|有什么(?:区别|不同).*|的区别.*", "", msg))
-        hf["compare"] = leaders or [s.strip() for s in parts if s.strip()][:2]
+        parts = [re.sub(r"的(?:运营)?(?:方式|做法|经验|打法|区别|差异).*$", "", part).strip() for part in parts]
+        hf["compare"] = leaders or [s for s in parts if s][:2]
         if leaders:
             hf["people"] = leaders
     elif leaders:
@@ -128,7 +129,7 @@ def _fallback_diagnose(msg):
 
 async def diagnose(user_message: str, history: Optional[List[dict]] = None) -> Dict:
     text = user_message.strip()
-    if history and (history[-1].get("clarify") or re.match(r"^(那|再|其中|接着|这些|他们|他[的呢]|她[的呢]|还有|只看|换成|改成|具体|第二个|第一个)", text)):
+    if history and (history[-1].get("clarify") or re.match(r"^(那|再|其中|接着|这些|他们|他[的呢]|她[的呢]|还有|只看|换成|改成|具体|第二个|第一个|怎么复盘|如何复盘|怎么说|怎么问|如何开场|给我.{0,6}(?:话术|复盘表)|帮我.{0,6}(?:话术|复盘表))", text)):
         text = history[-1]["message"][:200] + "，" + text
     result = _fallback_diagnose(text)
     result["query"] = text
