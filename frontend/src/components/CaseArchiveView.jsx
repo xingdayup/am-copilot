@@ -93,12 +93,12 @@ export default function CaseArchiveView({ onAskAboutCase }) {
   }, [selectedId]);
 
   return (
-    <div className="h-full flex min-h-0" style={{ background: "var(--bg)" }}>
+    <div className="h-full flex min-h-0 mx-auto w-full max-w-[1280px]" style={{ background: "var(--bg)" }}>
       {/* Left: Searchable Swiss Case Directory */}
       <div className="flex-1 min-w-0 flex flex-col h-full">
         {/* Filter Bar */}
         <div
-          className="px-5 sm:px-8 py-4 space-y-3 shrink-0"
+          className="px-4 sm:px-6 py-3.5 space-y-2.5 shrink-0"
           style={{
             background: "var(--surface)",
             borderBottom: "1px solid var(--line)",
@@ -109,7 +109,7 @@ export default function CaseArchiveView({ onAskAboutCase }) {
               <span className="font-mono text-[11px] font-bold tracking-[0.12em] uppercase mr-2.5" style={{ color: "var(--accent)" }}>
                 案例库
               </span>
-              <span className="font-serif-display text-[17px] font-bold" style={{ color: "var(--ink)" }}>
+              <span className="font-serif-display text-[16px] font-bold" style={{ color: "var(--ink)" }}>
                 一线案例
               </span>
             </div>
@@ -198,7 +198,7 @@ export default function CaseArchiveView({ onAskAboutCase }) {
                     key={item.id}
                     type="button"
                     onClick={() => {setSelectedId(item.id);setReading(true)}}
-                    className="w-full text-left px-5 sm:px-8 py-3.5 flex items-start justify-between gap-4 transition-colors duration-150"
+                    className="w-full text-left px-4 sm:px-6 py-3 flex items-start justify-between gap-4 transition-colors duration-150"
                     style={{
                       background: active ? "var(--accent-soft)" : "transparent",
                       borderColor: "var(--line)",
@@ -273,7 +273,7 @@ export default function CaseArchiveView({ onAskAboutCase }) {
 
       {/* Right: Persistent Case Dossier Reader */}
       <aside
-        className={`${reading ? "fixed inset-0 z-40 flex w-full" : "hidden"} lg:static lg:flex lg:w-[460px] shrink-0 flex-col h-full`}
+        className={`${reading ? "fixed inset-0 z-40 flex w-full" : "hidden"} lg:static lg:flex lg:w-[380px] shrink-0 flex-col h-full`}
         style={{
           background: "var(--surface)",
           borderLeft: "1px solid var(--line)",
@@ -289,7 +289,7 @@ export default function CaseArchiveView({ onAskAboutCase }) {
             从左侧选择任意一篇案例，即可查阅结构化经验与完整正文。
           </div>
         ) : (
-          <div className="flex-1 min-h-0 overflow-y-auto p-6 space-y-5 animate-fade-in">
+          <div className="flex-1 min-h-0 overflow-y-auto p-5 space-y-4 animate-fade-in">
             <div className="space-y-2.5 pb-4" style={{ borderBottom: "1px solid var(--line)" }}>
               <div className="flex items-center justify-between gap-2">
                 <span className="font-mono text-[12px] font-bold" style={{ color: "var(--accent)" }}>

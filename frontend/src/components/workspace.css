@@ -1,10 +1,10 @@
-/* The two reading columns scale together on desktop. */
+/* Compact workspace styles: fixed, readable type scale and constrained content widths. */
 :root {
-  --ui: clamp(15px, 1.3vw, 19.5px);
-  --caption: clamp(13px, 1.15vw, 17.5px);
-  --section: clamp(21px, 1.86vw, 28px);
-  --gutter: clamp(28px, 3.45vw, 56px);
-  --doc-width: 1050px;
+  --ui: 14px;
+  --caption: 12.5px;
+  --section: 17px;
+  --gutter: clamp(20px, 2.4vw, 36px);
+  --doc-width: 760px;
 }
 button:disabled {
   cursor: default;
@@ -44,13 +44,15 @@ button:disabled {
   stroke-width: 1.65;
   flex: none;
 }
+
+/* Header */
 .mast {
   background: var(--surface);
-  height: clamp(64px, 5.43vw, 82px);
+  height: 60px;
   flex: none;
-  gap: clamp(32px, 4.75vw, 76px);
-  letter-spacing: 0.018em;
-  padding: 0 2vw 0 2.45vw;
+  gap: 32px;
+  letter-spacing: 0.01em;
+  padding: 0 24px;
   border-bottom: 1px solid var(--line);
   position: relative;
   z-index: 30;
@@ -58,30 +60,30 @@ button:disabled {
   white-space: nowrap;
 }
 .brand {
-  gap: clamp(12px, 1.25vw, 20px);
-  font:
-    700 clamp(20px, 1.74vw, 26px) / 1 "Segoe UI",
-    sans-serif;
-  letter-spacing: -0.6px;
+  gap: 10px;
+  font: 700 17px / 1 "Segoe UI", sans-serif;
+  letter-spacing: -0.2px;
 }
 .brand img {
-  width: clamp(40px, 3.63vw, 54px);
+  width: 34px;
+  height: auto;
 }
 [data-theme="dark"] .brand img {
   filter: brightness(2.6);
 }
 .brand span {
-  padding-left: clamp(12px, 1.25vw, 20px);
+  padding-left: 10px;
   border-left: 1px solid var(--line-strong);
 }
 .mast nav {
   height: 100%;
-  gap: clamp(28px, 3.45vw, 55px);
+  gap: 28px;
 }
 .mast nav button {
   height: 100%;
   padding: 0 2px;
   position: relative;
+  font-size: var(--ui);
 }
 .mast nav [aria-current] {
   color: var(--accent);
@@ -90,30 +92,35 @@ button:disabled {
 .mast nav [aria-current]:after {
   content: "";
   position: absolute;
-  bottom: 1px;
+  bottom: 0;
   inset-inline: 0;
-  height: 3px;
+  height: 2px;
   background: currentColor;
 }
 .mast-actions {
   margin-left: auto;
-  font-size: clamp(14px, 1.21vw, 18px);
+  font-size: 13px;
 }
 .mast-actions button {
-  gap: 10px;
+  gap: 6px;
+}
+.mast-actions svg {
+  width: 17px;
+  height: 17px;
 }
 .mast-actions .history {
   border-left: 1px solid var(--line);
-  margin-left: clamp(16px, 1.85vw, 29px);
-  padding-left: clamp(16px, 1.85vw, 29px);
+  margin-left: 16px;
+  padding-left: 16px;
 }
 .new-chat {
   color: var(--accent);
-  border: 1.5px solid currentColor;
-  border-radius: 7px;
-  padding: 0 clamp(14px, 1.5vw, 23px);
-  height: clamp(38px, 3vw, 46px);
-  margin-left: clamp(20px, 2.8vw, 44px);
+  border: 1px solid currentColor;
+  border-radius: 6px;
+  padding: 0 12px;
+  height: 34px;
+  margin-left: 16px;
+  font-size: 13px;
   font-weight: 550;
 }
 .mast button:hover,
@@ -131,28 +138,29 @@ button:disabled {
 }
 .history-pop {
   position: absolute;
-  right: 2%;
-  top: calc(100% - 5px);
-  width: min(356px, 95vw);
-  max-height: 65dvh;
+  right: 24px;
+  top: calc(100% - 4px);
+  width: min(320px, 92vw);
+  max-height: 60dvh;
   overflow: auto;
-  padding: 10px;
+  padding: 8px;
   border-radius: 8px;
   background: var(--surface);
   border: 1px solid var(--line);
   box-shadow: var(--shadow-md);
-  font-size: 14px;
+  font-size: 13px;
 }
 .history-heading {
   justify-content: space-between;
-  padding-left: 10px;
+  padding-left: 8px;
   font-weight: 650;
   border-bottom: 1px solid var(--line);
-  margin-bottom: 6px;
+  margin-bottom: 4px;
+  font-size: 13px;
 }
 .history-pop p,
 .history-pop button {
-  padding: 10px;
+  padding: 8px;
 }
 .history-pop .current,
 .history-pop button:hover {
@@ -170,29 +178,30 @@ button:disabled {
   background: var(--surface);
 }
 .landing-inner {
-  max-width: 1240px;
-  width: 82.7%;
-  margin: auto;
-  padding: clamp(32px, 6.5vh, 78px) 0 34px;
+  max-width: 960px;
+  width: min(calc(100% - 48px), 960px);
+  margin: 0 auto;
+  padding: clamp(32px, 5.5vh, 56px) 0 28px;
 }
 .intro h1 {
-  font-size: clamp(36px, 3.55vw, 53px);
+  font-size: clamp(26px, 2.5vw, 34px);
   font-weight: 700;
-  letter-spacing: 0.012em;
-  line-height: 1.3;
+  letter-spacing: 0.01em;
+  line-height: 1.25;
   color: var(--ink);
 }
 .intro p {
-  font-size: clamp(17px, 1.48vw, 22px);
-  letter-spacing: 0.035em;
+  font-size: 14.5px;
+  letter-spacing: 0.02em;
   color: var(--ink-3);
-  margin: clamp(8px, 1vh, 13px) 0 clamp(22px, 3.15vh, 35px);
+  margin: 8px 0 24px;
 }
 .composer {
   border: 1px solid var(--line-strong);
-  border-radius: 9px;
+  border-radius: 8px;
   background: var(--surface);
-  padding: 0 15px;
+  padding: 0 12px;
+  box-shadow: var(--shadow-xs);
 }
 .composer:focus-within {
   border-color: var(--accent);
@@ -206,40 +215,44 @@ button:disabled {
   resize: none;
   line-height: 1.6;
   color: var(--ink);
-  font-size: clamp(17px, 1.4vw, 21px);
+  font-size: 15px;
   border-radius: 0;
 }
 .composer:not(.follow) textarea {
-  height: clamp(112px, 12.9vh, 142px);
-  padding: clamp(15px, 2vh, 23px) 13px 10px;
+  height: clamp(84px, 11vh, 104px);
+  padding: 14px 8px 8px;
 }
 .composer textarea::placeholder {
   color: var(--ink-3);
 }
 .composer:not(.follow) .composer-tools {
   border-top: 1px solid var(--line);
-  padding: 11px 1px 16px 9px;
-  gap: clamp(15px, 1.75vw, 26px);
+  padding: 10px 0 12px;
+  gap: 12px;
 }
 .prompts {
   margin-right: auto;
-  gap: clamp(14px, 1.9vw, 30px);
+  gap: 6px;
 }
 .prompts button {
   position: relative;
-  padding: 0 clamp(9px, 1.11vw, 17px);
-  height: clamp(37px, 2.9vw, 44px);
-  font-size: clamp(14px, 1.19vw, 18px);
+  padding: 0 10px;
+  height: 32px;
+  font-size: 13px;
   border-radius: 6px;
-  gap: clamp(7px, 0.85vw, 13px);
+  gap: 6px;
+}
+.prompts button svg {
+  width: 16px;
+  height: 16px;
 }
 .prompts button + button:before {
   content: "";
-  height: 54%;
+  height: 50%;
   width: 1px;
   background: var(--line);
   position: absolute;
-  left: clamp(-15px, -0.95vw, -7px);
+  left: -4px;
 }
 .prompts button[aria-pressed="true"],
 .prompts button:hover {
@@ -251,69 +264,74 @@ button:disabled {
 }
 .composer small {
   color: var(--ink-3);
-  font-size: clamp(13px, 1.08vw, 16px);
+  font-size: 12px;
 }
 .send {
   background: var(--accent);
   color: var(--surface);
-  border-radius: 7px;
-  height: clamp(38px, 3vw, 45px);
-  min-width: clamp(86px, 7.05vw, 106px);
-  font-size: var(--ui);
+  border-radius: 6px;
+  height: 34px;
+  min-width: 72px;
+  padding: 0 14px;
+  font-size: 13px;
   font-weight: 600;
 }
 .send:not(:disabled):hover {
   background: var(--accent-hover);
 }
 .examples {
-  margin-top: clamp(30px, 4.8vh, 54px);
+  margin-top: 32px;
 }
 .example-title {
   justify-content: space-between;
-  margin-bottom: clamp(9px, 1.1vh, 16px);
+  margin-bottom: 10px;
 }
 .example-title h2 {
-  font-size: clamp(25px, 2.2vw, 33px);
+  font-size: 18px;
   line-height: 1.4;
-  font-weight: 700;
+  font-weight: 650;
 }
 .example-title button {
-  gap: 10px;
+  gap: 6px;
   color: var(--ink-3);
   font-size: var(--caption);
+}
+.example-title svg {
+  width: 15px;
+  height: 15px;
 }
 .scenarios {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  column-gap: clamp(28px, 2.8vw, 42px);
+  column-gap: 28px;
 }
 .scenario {
   display: grid;
   grid-template-columns: auto 1fr;
   grid-template-rows: auto auto;
-  column-gap: clamp(18px, 2.12vw, 32px);
-  row-gap: 3px;
+  column-gap: 14px;
+  row-gap: 2px;
   align-content: center;
   text-align: left;
   border-bottom: 1px solid var(--line);
-  padding: clamp(16px, 2.4vh, 27px) 6px;
+  padding: 14px 4px;
   line-height: 1.48;
 }
 .scenario > svg {
   grid-row: span 2;
-  margin-top: 6px;
-  width: clamp(26px, 2.2vw, 33px);
+  margin-top: 2px;
+  width: 22px;
   height: auto;
 }
 .scenario strong {
-  letter-spacing: 0.035em;
-  font-size: clamp(18px, 1.5vw, 22px);
-  font-weight: 650;
+  letter-spacing: 0.02em;
+  font-size: 15px;
+  font-weight: 600;
 }
 .scenario p {
-  font-size: clamp(15px, 1.22vw, 18px);
+  font-size: 13px;
   color: var(--ink-3);
-  letter-spacing: 0.026em;
+  letter-spacing: 0.01em;
   text-wrap: pretty;
 }
 .scenario:hover {
@@ -321,17 +339,21 @@ button:disabled {
   border-bottom-color: var(--accent);
 }
 .knowledge {
-  gap: 26px;
+  gap: 18px;
   color: var(--ink-3);
   font-size: var(--caption);
-  padding-top: clamp(16px, 2.2vh, 24px);
+  padding-top: 18px;
 }
 
-/* Document */
+/* Conversation */
 .conversation {
   display: flex;
   height: 100%;
+  width: 100%;
+  max-width: 1440px;
+  margin: 0 auto;
   background: var(--surface);
+  border-inline: 1px solid var(--line);
 }
 .discussion {
   flex: 1;
@@ -343,49 +365,54 @@ button:disabled {
   overflow-y: auto;
   flex: 1;
   padding: 0 var(--gutter);
+  scrollbar-width: thin;
 }
 .stream article {
   max-width: var(--doc-width);
-  margin: auto;
-  padding: clamp(30px, 4.7vh, 52px) 0 26px;
+  margin: 0 auto;
+  padding: 28px 0 22px;
   overflow-wrap: anywhere;
 }
 .stream article + article {
   border-top: 1px solid var(--line);
 }
 .stream article > h2 {
-  font-size: clamp(25px, 2.36vw, 36px);
-  font-weight: 700;
-  line-height: 1.35;
-  letter-spacing: 0.028em;
+  font-size: clamp(20px, 1.8vw, 24px);
+  font-weight: 650;
+  line-height: 1.4;
+  letter-spacing: 0.01em;
 }
 .doc-meta {
   color: var(--ink-3);
   font-size: var(--caption);
-  margin: clamp(10px, 1.3vh, 15px) 0 clamp(20px, 2.9vh, 32px);
+  margin: 8px 0 20px;
   flex-wrap: wrap;
-  row-gap: 6px;
+  row-gap: 4px;
+}
+.doc-meta svg {
+  width: 15px;
+  height: 15px;
 }
 .doc-meta > span + span:before,
 .doc-meta > span + button:before {
   content: "·";
-  padding: 0 0.75em;
+  padding: 0 0.65em;
   color: var(--ink-3);
 }
 .doc-meta button {
   color: var(--ink);
-  min-height: 26px;
+  min-height: 24px;
 }
 .doc-meta .source-toggle {
   margin-left: auto;
   color: var(--accent);
-  gap: 5px;
+  gap: 4px;
 }
 .answer {
-  font-size: clamp(16px, 1.31vw, 20px);
+  font-size: 14.5px;
   color: var(--ink-2);
-  letter-spacing: 0.02em;
-  line-height: 1.72;
+  letter-spacing: 0.005em;
+  line-height: 1.75;
 }
 .answer strong,
 .answer h3 {
@@ -394,50 +421,54 @@ button:disabled {
 }
 .answer h3 {
   border-top: 1px solid var(--line);
-  padding-top: clamp(13px, 1.55vh, 18px);
-  margin: clamp(18px, 2.15vh, 26px) 0 clamp(9px, 1.05vh, 13px);
+  padding-top: 14px;
+  margin: 20px 0 10px;
   font-size: var(--section);
   line-height: 1.4;
 }
 .answer > p {
   white-space: pre-line;
-  padding-inline: 4px;
+  padding-inline: 2px;
 }
 .conclusion {
-  background: color-mix(in srgb, var(--accent) 4%, var(--surface));
-  border-left: 5px solid var(--accent);
-  border-radius: 0 7px 7px 0;
-  padding: clamp(11px, 1.23vh, 14px) clamp(16px, 1.9vw, 29px);
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-line);
+  border-radius: 8px;
+  padding: 12px 16px;
   color: var(--ink);
-  font-size: clamp(17px, 1.43vw, 22px);
-  line-height: 1.6;
+  font-size: 15px;
+  line-height: 1.65;
+}
+.conclusion p {
+  margin: 0;
 }
 .conclusion + p {
   color: var(--ink-3);
-  margin-top: 14px;
-  font-size: 0.94em;
+  margin-top: 12px;
+  font-size: 0.93em;
 }
 .dialogue {
-  padding-inline: 5px;
+  padding-inline: 4px;
 }
 .answer-list > div {
   display: flex;
   align-items: flex-start;
-  gap: clamp(12px, 1.3vw, 20px);
-  padding-inline: 5px;
+  gap: 12px;
+  padding-inline: 2px;
 }
 .answer-list > div + div,
 .answer-list + .answer-list {
-  margin-top: clamp(8px, 1.1vh, 12px);
+  margin-top: 10px;
 }
 .ordinal {
   flex: none;
   display: grid;
   place-items: center;
   border-radius: 50%;
-  width: 1.74em;
-  height: 1.74em;
+  width: 1.65em;
+  height: 1.65em;
   background: var(--active);
+  font-size: 0.9em;
   font-weight: 600;
   color: var(--ink);
 }
@@ -457,56 +488,62 @@ button:disabled {
 .reader-quote,
 .worksheet {
   background: var(--bg-band);
-  padding: 12px 15px;
-  border-left: 2px solid var(--line-strong);
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
   margin: 8px 0;
-  font-size: 0.95em;
+  font-size: 0.94em;
 }
 .answer .worksheet {
-  padding: 12px 15px;
-  line-height: 2.4;
+  padding: 10px 12px;
+  line-height: 2.1;
 }
 .suggested,
 .turn-actions {
-  margin-top: 22px;
-  gap: 22px;
-  font-size: clamp(13px, 1.02vw, 16px);
+  margin-top: 16px;
+  gap: 16px;
+  font-size: var(--caption);
   flex-wrap: wrap;
 }
 .suggested {
   color: var(--accent);
-  padding-top: 18px;
+  padding-top: 14px;
   border-top: 1px solid var(--line);
 }
 .turn-actions button {
-  gap: 7px;
+  gap: 6px;
   color: var(--ink-3);
 }
 .composer-wrap {
-  padding: 10px calc(var(--gutter) * 0.65) 15px;
+  padding: 8px calc(var(--gutter) * 0.6) 12px;
 }
 .follow {
-  padding: 8px 13px 8px 22px;
-  gap: 15px;
-  margin: auto;
-  max-width: calc(var(--doc-width) + 32px);
+  padding: 6px 10px 6px 14px;
+  gap: 10px;
+  margin: 0 auto;
+  max-width: calc(var(--doc-width) + 16px);
+}
+.follow-mark {
+  width: 17px;
+  height: 17px;
+  color: var(--ink-3);
 }
 .follow textarea {
-  font-size: clamp(16px, 1.19vw, 18px);
+  font-size: 14px;
   flex: 1;
   min-width: 0;
 }
 .follow .send {
-  min-width: clamp(78px, 6.5vw, 98px);
-  font-size: clamp(15px, 1.23vw, 18px);
-  height: clamp(36px, 2.87vw, 44px);
+  min-width: 64px;
+  font-size: 13px;
+  height: 32px;
 }
 
 /* Reference column */
 .dossier {
-  width: clamp(322px, 31.7vw, 490px);
+  width: clamp(330px, 28vw, 380px);
   height: 100%;
-  --side-pad: clamp(20px, 2vw, 31px);
+  --side-pad: 20px;
 }
 .dossier aside {
   background: var(--bg);
@@ -522,26 +559,26 @@ button:disabled {
   margin-inline: var(--side-pad);
 }
 .dossier-heading {
-  padding-top: clamp(30px, 4.25vh, 48px);
-  margin-bottom: clamp(14px, 2.15vh, 24px);
+  padding-top: 22px;
+  margin-bottom: 12px;
 }
 .dossier-heading h2 {
-  font-size: var(--section);
-  font-weight: 700;
+  font-size: 16px;
+  font-weight: 650;
   line-height: 1.4;
 }
 .dossier-heading button {
-  padding: 5px;
+  padding: 4px;
   color: var(--ink-3);
 }
 .dossier-tabs {
   border-bottom: 1px solid var(--line);
-  font-size: var(--ui);
+  font-size: 13px;
   position: relative;
 }
 .dossier-tabs button {
   justify-content: center;
-  padding: 0 4px 16px;
+  padding: 0 4px 12px;
   gap: 4px;
   position: relative;
   white-space: nowrap;
@@ -550,7 +587,7 @@ button:disabled {
   margin-right: 8%;
 }
 .dossier-tabs button span {
-  border-radius: 6px;
+  border-radius: 5px;
   padding-inline: 4px;
   line-height: 1.22;
   background: var(--active);
@@ -564,51 +601,52 @@ button:disabled {
   content: "";
   position: absolute;
   inset-inline: 0;
-  bottom: 3px;
-  height: 3px;
+  bottom: -1px;
+  height: 2px;
   background: currentColor;
 }
 .dossier-content {
   min-height: 0;
   overflow-y: auto;
   flex: 1;
-  padding: clamp(20px, 2.8vh, 32px) var(--side-pad) 30px;
+  padding: 16px var(--side-pad) 20px;
   font-size: var(--caption);
+  scrollbar-width: thin;
 }
 .source-item {
-  --indent: clamp(38px, 3.55vw, 53px);
+  --indent: 30px;
   padding-left: var(--indent);
 }
 .source-item + .source-item {
-  margin-top: clamp(34px, 5.4vh, 60px);
+  margin-top: 28px;
 }
 .source-name {
-  font-size: clamp(17px, 1.39vw, 21px);
-  line-height: 1.48;
+  font-size: 14.5px;
+  line-height: 1.45;
   position: relative;
   text-align: left;
-  gap: 9px;
+  gap: 6px;
 }
 .source-name svg {
   position: absolute;
-  left: calc(3px - var(--indent));
-  top: 3px;
-  width: clamp(24px, 2vw, 30px);
+  left: calc(2px - var(--indent));
+  top: 2px;
+  width: 19px;
   height: auto;
   stroke-width: 1.35;
 }
 .source-name span {
   color: var(--ink-3);
-  font-size: 0.73em;
+  font-size: 0.75em;
 }
 .source-meta {
   color: var(--ink-3);
-  font-size: 0.92em;
-  line-height: 1.6;
+  font-size: 0.95em;
+  line-height: 1.55;
 }
 .source-item h4 {
-  margin: 9px 0 15px;
-  line-height: 1.55;
+  margin: 6px 0 10px;
+  line-height: 1.5;
 }
 .source-item details {
   border-top: 1px solid var(--line);
@@ -617,7 +655,7 @@ button:disabled {
   list-style: none;
   justify-content: space-between;
   cursor: pointer;
-  padding: 10px 8px;
+  padding: 8px 6px;
 }
 .source-item summary::-webkit-details-marker {
   display: none;
@@ -626,14 +664,14 @@ button:disabled {
   transform: rotate(180deg);
 }
 .source-item details p {
-  line-height: 1.8;
+  line-height: 1.75;
   font-size: 0.94em;
   color: var(--ink-2);
-  margin: 2px 7px 15px;
+  margin: 2px 6px 12px;
 }
 .source-foot {
   border-top: 1px solid var(--line);
-  padding-top: 12px;
+  padding-top: 10px;
   justify-content: space-between;
   color: var(--ink-3);
   font-size: 0.95em;
@@ -646,93 +684,58 @@ button:disabled {
 .no-source {
   display: grid;
   justify-items: center;
-  gap: 12px;
-  padding: 42px 0;
+  gap: 10px;
+  padding: 32px 0;
   color: var(--ink-3);
-  font-size: 15px;
+  font-size: 13px;
 }
 .reader-quote {
   background: var(--surface);
-  border-color: var(--accent);
-  line-height: 1.8;
+  border-color: var(--accent-line);
+  line-height: 1.75;
 }
 .reader-quote strong {
-  font-size: 13px;
+  font-size: 12px;
   color: var(--accent);
 }
 .scrim {
   display: none;
 }
+
 @media (max-height: 870px) and (min-width: 781px) {
   .landing-inner {
-    padding-top: clamp(24px, 4.4vh, 39px);
-  }
-  .intro h1 {
-    font-size: clamp(35px, 3.1vw, 45px);
-  }
-  .intro p {
-    font-size: clamp(16px, 1.35vw, 20px);
-    margin: 8px 0 22px;
-  }
-  .composer:not(.follow) textarea {
-    height: clamp(90px, 12vh, 105px);
-  }
-  .composer:not(.follow) .composer-tools {
-    padding-block: 9px 11px;
-  }
-  .examples {
-    margin-top: clamp(23px, 3.3vh, 29px);
-  }
-  .example-title h2 {
-    font-size: clamp(23px, 2vw, 29px);
-  }
-  .scenario {
-    padding-block: clamp(13px, 1.85vh, 16px);
-  }
-  .scenario strong {
-    font-size: clamp(17px, 1.42vw, 20px);
-  }
-  .scenario p {
-    font-size: clamp(14px, 1.2vw, 16px);
-  }
-  .knowledge {
-    padding-top: 15px;
-  }
-  .stream article {
     padding-top: 28px;
   }
-  .answer {
-    font-size: clamp(16px, 1.25vw, 18px);
+  .composer:not(.follow) textarea {
+    height: 84px;
+  }
+  .examples {
+    margin-top: 24px;
+  }
+  .scenario {
+    padding-block: 12px;
+  }
+  .stream article {
+    padding-top: 22px;
   }
 }
 @media (max-width: 1080px) {
-  .landing-inner {
-    width: 88%;
-  }
   .mast {
-    gap: 28px;
+    gap: 22px;
+    padding: 0 18px;
   }
   .mast nav {
-    gap: 22px;
-  }
-  .mast-actions button {
-    gap: 6px;
+    gap: 18px;
   }
   .mast-actions .history {
-    padding-left: 13px;
-    margin-left: 13px;
+    padding-left: 12px;
+    margin-left: 12px;
   }
   .new-chat {
-    margin-left: 17px;
+    margin-left: 12px;
   }
   .composer small {
     display: none;
-  }
-  .prompts button {
-    gap: 7px;
-  }
-  .prompts svg {
-    width: 18px;
   }
 }
 @media (max-width: 1023px) {
@@ -740,7 +743,7 @@ button:disabled {
     position: fixed;
     right: 0;
     top: 0;
-    width: min(415px, 96vw);
+    width: min(380px, 96vw);
     z-index: 51;
     box-shadow: var(--shadow-drawer);
   }
@@ -752,7 +755,7 @@ button:disabled {
     z-index: 50;
   }
   .dossier-heading {
-    padding-top: 20px;
+    padding-top: 16px;
   }
   .dossier-tabs button:last-child {
     margin-right: 0;
@@ -763,167 +766,154 @@ button:disabled {
   }
   .mast-actions > button:not(.new-chat),
   .history > button {
-    padding: 6px;
-  }
-  .scenario {
-    column-gap: 13px;
+    padding: 5px;
   }
   .scenarios {
-    column-gap: 24px;
-  }
-  .composer:not(.follow) .composer-tools {
-    padding-inline: 0;
+    column-gap: 22px;
   }
 }
 @media (max-width: 780px) {
   .mast {
-    height: 102px;
+    height: 92px;
     flex-wrap: wrap;
     gap: 0;
     padding: 0 4%;
   }
   .brand {
-    font-size: 18px;
-    gap: 10px;
-    height: 56px;
+    font-size: 16px;
+    gap: 8px;
+    height: 48px;
   }
   .brand img {
-    width: 36px;
+    width: 30px;
   }
   .brand span {
-    padding-left: 10px;
+    padding-left: 8px;
   }
   .mast nav {
     order: 3;
     width: 100%;
-    height: 45px;
+    height: 43px;
     justify-content: space-around;
+    gap: 0;
   }
   .mast-actions .history {
-    margin-left: 5px;
-    padding-left: 5px;
+    margin-left: 4px;
+    padding-left: 4px;
   }
   .mast-actions .new-chat {
-    margin-left: 10px;
-    padding: 0 10px;
-    height: 34px;
-    font-size: 14px;
-  }
-  .mast-actions svg {
-    width: 19px;
+    margin-left: 8px;
+    padding: 0 9px;
+    height: 32px;
+    font-size: 13px;
   }
   .landing-inner {
-    width: 90%;
-    padding: 30px 0;
+    width: calc(100% - 32px);
+    padding: 28px 0;
   }
   .intro h1 {
-    font-size: 31px;
+    font-size: 27px;
   }
   .intro p {
-    font-size: 15px;
-    margin: 8px 0 20px;
+    font-size: 14px;
+    margin: 8px 0 18px;
   }
   .composer:not(.follow) {
-    padding: 0 12px;
+    padding: 0 10px;
   }
   .composer:not(.follow) textarea {
-    height: 102px;
-    padding: 12px 3px;
-    font-size: 16px;
+    height: 92px;
+    padding: 12px 4px;
+    font-size: 15px;
   }
   .composer:not(.follow) .composer-tools {
-    padding-block: 10px;
+    padding-block: 9px;
     gap: 8px;
   }
   .prompts {
-    gap: 8px;
+    gap: 4px;
   }
   .prompts button {
-    gap: 5px;
+    gap: 4px;
     padding: 0 6px;
-    height: 34px;
-    font-size: 13px;
+    height: 32px;
+    font-size: 12.5px;
     white-space: nowrap;
   }
   .prompts button + button:before {
-    left: -4px;
+    left: -2px;
   }
   .send {
-    min-width: 68px;
-    height: 34px;
+    min-width: 60px;
+    height: 32px;
     border-radius: 5px;
   }
   .examples {
-    margin-top: 26px;
+    margin-top: 24px;
   }
   .example-title h2 {
-    font-size: 22px;
+    font-size: 17px;
   }
   .example-title button {
-    font-size: 14px;
-    gap: 6px;
-  }
-  .example-title svg {
-    width: 16px;
+    font-size: 13px;
+    gap: 5px;
   }
   .scenarios {
     grid-template-columns: 1fr;
   }
   .scenario {
-    padding: 16px 2px;
-    row-gap: 3px;
-    column-gap: 15px;
+    padding: 13px 2px;
+    row-gap: 2px;
+    column-gap: 12px;
   }
-  .scenario svg {
-    width: 25px;
-    margin-top: 3px;
+  .scenario > svg {
+    width: 20px;
+    margin-top: 2px;
   }
   .scenario strong {
-    font-size: 17px;
+    font-size: 15px;
   }
   .scenario p {
-    font-size: 14px;
+    font-size: 13px;
   }
   .knowledge {
-    gap: 18px;
-    font-size: 13px;
+    gap: 14px;
+    font-size: 12px;
   }
   .conversation {
     --gutter: 5vw;
+    border-inline: 0;
   }
   .stream article {
-    padding: 24px 0 20px;
+    padding: 22px 0 18px;
   }
   .stream article > h2 {
-    font-size: 23px;
+    font-size: 20px;
   }
   .doc-meta {
-    font-size: 13px;
-    margin: 10px 0 17px;
+    font-size: 12px;
+    margin: 8px 0 16px;
   }
   .doc-meta > span + span:before,
   .doc-meta > span + button:before {
-    padding: 0 7px;
-  }
-  .doc-meta svg {
-    width: 16px;
+    padding: 0 6px;
   }
   .answer {
-    font-size: 16px;
+    font-size: 14px;
   }
   .answer h3 {
-    font-size: 20px;
+    font-size: 16px;
   }
   .conclusion {
-    font-size: 16px;
-    border-left-width: 3px;
+    font-size: 14px;
+    padding: 11px 13px;
   }
   .answer-list > div {
     padding-inline: 0;
     gap: 10px;
   }
   .turn-actions {
-    gap: 13px;
+    gap: 12px;
   }
   .turn-actions button {
     gap: 4px;
@@ -932,11 +922,11 @@ button:disabled {
     padding: 8px 4% max(12px, env(safe-area-inset-bottom));
   }
   .follow {
-    gap: 10px;
-    padding: 7px 9px 7px 13px;
+    gap: 8px;
+    padding: 6px 8px 6px 10px;
   }
   .follow .send {
-    min-width: 61px;
+    min-width: 58px;
   }
 }
 @media (max-width: 570px) {
@@ -945,7 +935,7 @@ button:disabled {
     display: none;
   }
   .prompts {
-    gap: 4px;
+    gap: 2px;
   }
   .prompts button {
     font-size: 12px;
@@ -955,50 +945,51 @@ button:disabled {
     display: none;
   }
   .send {
-    min-width: 55px;
+    min-width: 52px;
   }
 }
 @media (max-width: 410px) {
   .brand {
-    font-size: 16px;
+    font-size: 15px;
     gap: 6px;
   }
   .brand img {
-    width: 31px;
+    width: 28px;
   }
   .brand span {
-    padding-left: 7px;
+    padding-left: 6px;
   }
   .mast-actions .new-chat {
-    margin-left: 6px;
-    padding: 0 7px;
-    font-size: 13px;
+    margin-left: 5px;
+    padding: 0 6px;
+    font-size: 12px;
   }
   .mast-actions > button:not(.new-chat),
   .history > button {
-    padding: 5px;
+    padding: 4px;
   }
   .intro h1 {
-    font-size: 28px;
+    font-size: 24px;
   }
   .prompts {
     display: grid;
     grid-template-columns: 1fr 1fr;
-    gap: 3px 7px;
+    gap: 3px 6px;
   }
   .prompts button {
     height: 27px;
-    gap: 5px;
+    gap: 4px;
   }
   .prompts svg {
     display: block;
-    width: 15px;
+    width: 14px;
+    height: 14px;
   }
   .dossier {
-    --side-pad: 16px;
+    --side-pad: 15px;
   }
   .dossier-tabs {
-    font-size: 14px;
+    font-size: 12.5px;
   }
   .doc-meta .source-toggle {
     font-size: 12px;
