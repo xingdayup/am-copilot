@@ -189,7 +189,8 @@ async def test_model_tailored_plan_replaces_generic_group_template(monkeypatch):
 
     plan = {
         "selected": [0],
-        "focus": {"text": "建议AM引导ABO围绕钙片营养搭配与具体健康场景设计推广方案。", "evidence": [0]},
+        "focus": {"text": "建议AM引导ABO为陌生客户建立月度回访档案。", "evidence": [0]},
+        "plan_summary": "现有案例以零星提及钙片为主，建议AM引导ABO从骨骼保养与营养搭配场景切入共创钙片推广方案。",
         "coaching": [
             {"text": "建议AM引导ABO将钙片与倍力健、维生素搭配推荐。", "evidence": 0},
         ],
@@ -206,5 +207,6 @@ async def test_model_tailored_plan_replaces_generic_group_template(monkeypatch):
     audit = {}
     answer = await generation.generate_answer(_diagnosis("帮我做钙片相关的方案", "advise"), ev, [], meta, audit=audit)
     assert audit["coaching"] == "model_plan"
+    assert answer.splitlines()[0].startswith("> 核心结论：现有案例以零星提及钙片为主")
     assert "明确受众场景" in answer and "设计搭配体验" in answer
     assert "翻看最近的群消息" not in answer and "最常主动问到补钙" in answer
