@@ -40,7 +40,11 @@ class HybridIndex:
         dense_segment_ids: List[int] = []
         self.last_degraded = False
         try:
-            dense_segment_ids = await self.dense.search(query, k=min(pool_k, len(self.dense.ids) or 1))
+            dense_segment_ids = await self.dense.search(
+                query,
+                k=min(pool_k, len(self.dense.ids) or 1),
+                allowed_ids=allowed_ids,
+            )
         except Exception:
             # Graceful fallback to BM25-only when embedding service stalls or disconnects
             self.last_degraded = True

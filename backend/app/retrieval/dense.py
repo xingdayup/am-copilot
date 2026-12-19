@@ -1,5 +1,5 @@
 import json
-from typing import List, Optional
+from typing import List, Optional, Set
 
 import numpy as np
 
@@ -24,9 +24,15 @@ class DenseIndex:
         else:
             self.norm = embeddings
 
-    async def search(self, query: str, k: int = 20) -> List[int]:
+    async def search(self, query: str, k: int = 20, allowed_ids: Optional[Set[int]] = None) -> List[int]:
         if not self.ids or not self.embeddings.size:
             return []
+        if allowed_ids is not None:
+            positions = [i for i, sid in enumerate(self.ids) if sid in allowed_ids]
+            if not positions:
+                return []
+        else:
+            positions = None
         if self.enforce_model:
             gateway = get_settings().embedding_gateway
             if not gateway.enabled:
@@ -39,6 +45,10 @@ class DenseIndex:
         if q_emb.ndim != 1 or q_emb.shape[0] != self.embeddings.shape[1]:
             raise ValueError("embedding_dimension_mismatch")
         q_norm = q_emb / (np.linalg.norm(q_emb) + 1e-10)
+        if positions is not None:
+            scores = self.norm[positions] @ q_norm
+            top = scores.argsort()[::-1][:k]
+            return [self.ids[positions[i]] for i in top]
         scores = self.norm @ q_norm
         top = scores.argsort()[::-1][:k]
         return [self.ids[i] for i in top]

@@ -36,11 +36,11 @@ focus 针对当前问题，用一句话给AM建议应优先解决什么或如何
 
 
 def _tip(text, leaders):
-    if not isinstance(text, str) or not 6 <= len(text) <= 115:
+    if not isinstance(text, str) or not 6 <= len(text) <= 130:
         return ""
     if any(name and name in text for name in leaders):
         return ""
-    if re.search(r'[\d“”"‘’「」《》\[\]【】%#\n<>]|CASE|https?|导致|证明|实现了|提升了|因此|普遍|都曾|案例中|原文|数据显示|显著', text, re.I):
+    if re.search(r'[\d“”"\[\]【】%#\n<>]|CASE|https?|导致|证明|实现了|提升了|因此|普遍|都曾|案例中|原文|数据显示|显著', text, re.I):
         return ""
     return text if re.match("建议|可请|可由|可以|可引导|可先|可与|可让|可借鉴", text) else "建议 AM " + text
 
@@ -372,7 +372,8 @@ async def generate_answer(diagnosis, experiences, materials, case_meta=None, use
             else:
                 dropped += 1
     focus, refs = _validated_tip(plan.get("focus"), experiences, leaders)
-    if not refs or not all(experiences[i] in chosen and experiences[i]["field"] == "content" for i in refs):
+    valid_refs = [i for i in refs if experiences[i] in chosen and experiences[i]["field"] == "content"]
+    if not focus or not valid_refs or not _grounded_tip(focus, [experiences[i]["evidence_quote"] for i in valid_refs]):
         focus = ""
     audit["dropped_tips"] = dropped
     audit["focus_grounded"] = bool(focus)

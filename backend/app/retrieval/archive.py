@@ -247,13 +247,18 @@ async def retrieve_cases(plan, log):
         if any(token in (r["intro"] or "") + (r["content"] or "") for r in scope):
             weighted[token] = 24
     vec, degraded = {}, False
-    if not people and not constraints and not hf.get("case_ids") and weights and not compare:
-        index = await load_hybrid_index()
-        try:
-            for pos, sid in enumerate(await index.dense.search(text, k=15)):
-                vec.setdefault(seg_ids.get(sid), 4 / (1 + .25 * pos))
-        except Exception:
-            degraded = True
+    if not people and not hf.get("case_ids") and weights and not compare and scope:
+        allowed_seg_ids = None
+        if constraints:
+            scope_case_ids = {r["id"] for r in scope}
+            allowed_seg_ids = {sid for sid, cid in seg_ids.items() if cid in scope_case_ids}
+        if allowed_seg_ids is None or allowed_seg_ids:
+            index = await load_hybrid_index()
+            try:
+                for pos, sid in enumerate(await index.dense.search(text, k=15, allowed_ids=allowed_seg_ids)):
+                    vec.setdefault(seg_ids.get(sid), 4 / (1 + .25 * pos))
+            except Exception:
+                degraded = True
 
     topics = []
     if not people and not compare and not hf.get("case_ids"):
@@ -338,8 +343,9 @@ async def retrieve_cases(plan, log):
         if row["has_full_text"] and row["id"] not in details:
             details.append(row["id"])
         span_weights = {**weighted, side: 35} if side and not subject else weighted
+        span_limit = 6 if hf.get("case_ids") else 4 if people else 3 if (compare or requested_groups) else 2
         spans = read_passages(row, text, span_weights, subject,
-                              limit=6 if hf.get("case_ids") else 4 if people else 3,
+                              limit=span_limit,
                               prefer_actions=bool(hf.get("case_ids")))
         if requested_groups:
             spans = [e for e in spans if side in e["evidence_quote"] and len(e["evidence_quote"]) >= 20]

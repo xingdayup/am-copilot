@@ -210,3 +210,31 @@ async def test_model_tailored_plan_replaces_generic_group_template(monkeypatch):
     assert answer.splitlines()[0].startswith("> 核心结论：现有案例以零星提及钙片为主")
     assert "明确受众场景" in answer and "设计搭配体验" in answer
     assert "翻看最近的群消息" not in answer and "最常主动问到补钙" in answer
+
+
+@pytest.mark.asyncio
+async def test_tip_allows_single_quotes_and_focus_tolerates_partial_chosen_refs(monkeypatch):
+    ev = _evidence() + [
+        {"case_id": "CASE000003", "leader": "丙", "field": "intro", "offset": 0, "side": "",
+         "evidence_quote": "丙的简介片段，未入选正文。", "has_full_text": False},
+    ]
+    meta = _meta() + [
+        {"case_id": "CASE000003", "title": "仅简介", "leader": "丙", "members": ["丙"],
+         "city": "南城", "city_tier": "二线城市", "rank_current": "营销经理", "has_full_text": False},
+    ]
+    plan = {
+        "selected": [0],
+        # References both content quote 0 (in chosen) and intro quote 2 (not content)
+        "focus": {"text": "建议AM引导ABO通过‘绘画体验’邀请好友参与读书会。", "evidence": [0, 2]},
+        "coaching": [
+            {"text": "建议AM引导ABO用‘绘画体验’邀请好友并在活动后分享感受。", "evidence": 0},
+            {"text": "建议AM对客户说“保证有效”。", "evidence": 0},
+        ],
+        "gap": False,
+    }
+    _online(monkeypatch, plan)
+    audit = {}
+    answer = await generation.generate_answer(_diagnosis(), ev, [], meta, audit=audit)
+    assert audit["focus_grounded"] is True
+    assert audit["dropped_tips"] == 1
+    assert "‘绘画体验’" in answer and "保证有效" not in answer
