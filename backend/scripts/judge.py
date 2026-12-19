@@ -52,14 +52,14 @@ def request_judgment(messages, model, direct=False):
     cfg = get_settings()
     if not cfg.online:
         raise JudgeGatewayError("未配置在线网关，或已开启 OFFLINE")
-    base = urlsplit(cfg.deepseek_base_url)
+    base = urlsplit(cfg.chat_gateway.base_url)
     if base.scheme != "https" or not base.hostname or base.username is not None or base.query or base.fragment:
         raise JudgeGatewayError("评分需要不含凭证、查询参数和片段的 HTTPS 网关地址")
     request = Request(
-        cfg.deepseek_base_url.rstrip("/") + "/chat/completions",
+        cfg.chat_gateway.base_url.rstrip("/") + "/chat/completions",
         data=json.dumps({"model": model, "messages": messages, "temperature": 0,
                          "response_format": {"type": "json_object"}}, ensure_ascii=False).encode("utf-8"),
-        headers={"Authorization": "Bearer " + cfg.deepseek_api_key, "Content-Type": "application/json"},
+        headers={"Authorization": "Bearer " + cfg.chat_gateway.api_key, "Content-Type": "application/json"},
         method="POST",
     )
     handlers = [_JudgeHTTPSHandler(context=ssl.create_default_context()), _NoRedirect()]

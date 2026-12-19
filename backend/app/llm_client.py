@@ -3,11 +3,9 @@ import json
 import ssl
 from contextlib import asynccontextmanager
 from typing import List
-from urllib.error import HTTPError, URLError
-from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, HTTPSHandler, ProxyHandler, Request, build_opener, getproxies_environment
 
-from app.config import get_settings
+from app.config import Gateway, get_settings
 
 
 RETRY_ATTEMPTS = 2
@@ -18,18 +16,14 @@ class _NoRedirect(HTTPRedirectHandler):
         return None
 
 
-def _gateway_request(path, payload, timeout=35):
+def _gateway_request(gateway: Gateway, path, payload, timeout=35):
     """Send one JSON request over a certificate-verified HTTPS connection."""
-    settings = get_settings()
-    if not settings.online:
+    if not gateway.enabled:
         raise RuntimeError("model_offline")
-    base = urlsplit(settings.deepseek_base_url)
-    if base.scheme != "https" or not base.hostname or base.username is not None or base.query or base.fragment:
-        raise ValueError("模型网关地址必须是不含凭证的 HTTPS URL")
     request = Request(
-        settings.deepseek_base_url.rstrip("/") + path,
+        gateway.base_url + path,
         data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
-        headers={"Authorization": f"Bearer {settings.deepseek_api_key}", "Content-Type": "application/json"},
+        headers={"Authorization": f"Bearer {gateway.api_key}", "Content-Type": "application/json"},
         method="POST",
     )
     handlers = [HTTPSHandler(context=ssl.create_default_context()), _NoRedirect()]
@@ -48,16 +42,16 @@ async def model_session():
 
 
 async def chat_completion(messages: List[dict], json_mode: bool = False, temperature: float = 0.3) -> str:
-    settings = get_settings()
-    if not settings.online:
+    gateway = get_settings().chat_gateway
+    if not gateway.enabled:
         raise RuntimeError("model_offline")
-    payload = {"model": settings.llm_model, "messages": messages, "temperature": temperature}
+    payload = {"model": gateway.model, "messages": messages, "temperature": temperature}
     if json_mode:
         payload["response_format"] = {"type": "json_object"}
     last_error = None
     for attempt in range(RETRY_ATTEMPTS):
         try:
-            data = await asyncio.to_thread(_gateway_request, "/chat/completions", payload, 35)
+            data = await asyncio.to_thread(_gateway_request, gateway, "/chat/completions", payload, 35)
             return data["choices"][0]["message"]["content"]
         except Exception as exc:
             last_error = exc
@@ -74,10 +68,15 @@ async def chat_completion_stream(messages: List[dict], temperature: float = 0.3)
 
 
 async def get_embedding(texts: List[str], timeout_seconds: float = 8.0) -> List[List[float]]:
-    settings = get_settings()
-    if not settings.online:
+    gateway = get_settings().embedding_gateway
+    if not gateway.enabled:
         raise RuntimeError("model_offline")
-    payload = {"model": settings.embedding_model, "input": texts}
-    data = await asyncio.to_thread(_gateway_request, "/embeddings", payload, timeout_seconds)
+    payload = {"model": gateway.model, "input": texts}
+    data = await asyncio.to_thread(_gateway_request, gateway, "/embeddings", payload, timeout_seconds)
     rows = sorted(data["data"], key=lambda x: x["index"])
-    return [row["embedding"] for row in rows]
+    if [r["index"] for r in rows] != list(range(len(texts))):
+        raise ValueError("Embedding response does not match the inputs")
+    vectors = [row["embedding"] for row in rows]
+    if any(not isinstance(v, list) or not v or len(v) != len(vectors[0]) for v in vectors):
+        raise ValueError("Invalid embedding dimensions")
+    return vectors
