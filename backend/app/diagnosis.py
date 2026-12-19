@@ -30,6 +30,18 @@ _MATERIAL_KEYWORDS = (
     "开场致辞", "互动游戏", "活动方案", "线下活动", "培训活动", "社群活动",
 )
 _LIVE_ACTIVITY_KEYWORDS = ("本月", "本周", "下周", "近期", "报名", "排期", "正在进行", "即将开展")
+_CHAT_RE = re.compile(
+    r"^(?:(?:你好|您好|哈喽|嗨|hi|hello|hey|早安|早上好|中午好|下午好|晚上好|在吗|在不在|谢谢|感谢|辛苦了)[呀啊嘛呢哦哈！!？?。\s]*|"
+    r"(?:请问)?你(?:是谁|叫什么(?:名字)?|是干(?:什么|嘛)的|能(?:做|干|帮我做?)什么|会(?:做|干)?什么|有什么(?:功能|用)|怎么用)[呀啊呢吗？?！!。\s]*|"
+    r"(?:请)?介绍(?:一下)?你(?:自己)?[呀啊呢？?！!。\s]*)$",
+    re.I,
+)
+_VAGUE_BARE_TOPICS = re.compile(r"^(?:长客会|大健康|美花|读书会|营养早餐|社群|案例库|物料库)[？?！!。\s]*$")
+_SHORT_BUSINESS_HINT = re.compile(
+    r"案例|怎么|如何|什么|为什么|方案|做法|方法|建议|卖点|成分|功效|肤质|话术|复盘|引流|留存|转化|活跃|骨干|带教|转型|"
+    r"钙片|蛋白|益生菌|维生素|倍力健|纽崔莱|雅姿|净水|空气|精华|面霜|产品|物料|海报|课件|视频|活动|ppt",
+    re.I,
+)
 
 
 def _extract_json_object(raw: str) -> dict:
@@ -100,7 +112,9 @@ def _fallback_diagnose(msg):
         hf["is_live_activity"] = True
     material = bool(re.search(r"海报|主背景|影片|课件|物料|下载|素材|培训材料|ppt|视频(?!号)|视频号.*课|产品|卖点|成分|功效|肤质|上市|品牌理念|适用人群|搭配使用|开场致辞|游戏|饮品|精华|片剂|饮的介绍|活动(?:方案|参考|报名|排期|资料)", msg, re.I))
     wants_cases = bool(re.search("案例|领导人|怎么做|如何做|转型|赋能", msg) or leaders or case_ids or re.search(r"属地|\b[Aa][Mm]\b|[Aa][Mm]建议|卡点|经验|效能", msg))
-    if hf.get("is_live_activity") or (not wants_cases and (material or "活动" in msg)):
+    if _CHAT_RE.match(msg) and not leaders and not case_ids:
+        intent = "chat"
+    elif hf.get("is_live_activity") or (not wants_cases and (material or "活动" in msg)):
         intent = "material"
     elif len(leaders) >= 2 or re.search("对比|区别|有什么不同|差异|比较一下", msg):
         intent = "compare"
@@ -112,10 +126,13 @@ def _fallback_diagnose(msg):
     elif leaders:
         intent = "person"
         hf["person_name"] = leaders[0]
-    elif not case_ids and (re.fullmatch(r"(?:给我|帮我|推荐|找|来|想要|一些|几个|一个|点|个|适合的|相关|案例|资料|内容|建议|做法|看看|社群怎么运营|[高低]职级|[？?！。 ])+", msg)
-                          or (len(msg) <= 5 and not re.search("案例|怎么|如何", msg))):
+    elif not case_ids and (
+        re.fullmatch(r"(?:给我|帮我|推荐|找|来|想要|一些|几个|一个|点|个|适合的|相关|案例|资料|内容|建议|做法|看看|社群怎么运营|[高低]职级|[？?！。 ])+", msg)
+        or _VAGUE_BARE_TOPICS.match(msg)
+        or (re.fullmatch(r"[\u4e00-\u9fff]{2,3}", msg) and not _SHORT_BUSINESS_HINT.search(msg))
+    ):
         intent = "vague"
-    elif re.search(r"如何|怎么|为什么|哪些|建议|卡点|赋能|提升|不足|下降|怎么办|解决|期待|原因", msg):
+    elif re.search(r"如何|怎么|为什么|哪些|建议|卡点|赋能|提升|不足|下降|怎么办|解决|期待|原因|方案|设计|策划", msg):
         intent = "advise"
     else:
         intent = "topic"
@@ -123,7 +140,7 @@ def _fallback_diagnose(msg):
         hf["cross_source"] = True
     if intent == "material":
         hf["topic"] = msg
-    return {"intent": intent, "core_problems": [msg] if intent not in ("person", "compare", "vague") else [],
+    return {"intent": intent, "core_problems": [msg] if intent not in ("person", "compare", "vague", "chat") else [],
             "strengths": [], "hard_filters": hf, "terms": terms}
 
 

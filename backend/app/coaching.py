@@ -122,7 +122,12 @@ def prioritized(evidence, query):
 def guide_for(query, evidence):
     if re.search(RISKS.pattern, query):
         return RISKS
-    for text in (query, *(e["evidence_quote"] for e in evidence)):
+    is_product_plan = bool(
+        re.search(r"方案|搭配|卖点|推广|钙片|蛋白|益生菌|维生素|倍力健|纽崔莱|雅姿|产品", query)
+        and not re.search(r"群|社群|读书会|早餐|打卡|活跃|冷场|引流|留存|转化|骨干|带教|转型", query)
+    )
+    texts = (query,) if is_product_plan else (query, *(e["evidence_quote"] for e in evidence))
+    for text in texts:
         # Inviting an existing participant to share is engagement, not acquisition.
         text = re.sub(r"邀[请约](?:老|群内|现有)(?:成员|伙伴|群友).{0,4}分享", "互动", text)
         for guide in GUIDES:
