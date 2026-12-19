@@ -4,13 +4,19 @@ from typing import List, Optional, Set, Tuple
 
 import numpy as np
 
-from app.database import get_conn, get_db_path
+from app.database import get_conn, get_db_path, get_index_meta
 from app.retrieval.bm25 import BM25Index
 from app.retrieval.dense import DenseIndex
 
 
-_CACHE_KEY: Optional[Tuple[str, int, int]] = None
+_CACHE_KEY: Optional[Tuple[str, int, int, int, str, str]] = None
 _CACHED_INDEX: Optional["HybridIndex"] = None
+
+
+def reset_hybrid_index_cache() -> None:
+    global _CACHE_KEY, _CACHED_INDEX
+    _CACHE_KEY = None
+    _CACHED_INDEX = None
 
 
 class HybridIndex:
@@ -55,14 +61,22 @@ class HybridIndex:
 async def load_hybrid_index() -> HybridIndex:
     """Build or reuse the in-memory hybrid index from SQLite.
 
-    Automatically invalidates whenever segments count or max(id) changes, so
-    newly added cases are searchable immediately without rebuilding files.
+    Automatically invalidates whenever segments count, max(id), embedded count,
+    or embedding metadata changes, so newly added cases or rebuilt vectors are
+    searchable immediately without restarting.
     """
     global _CACHE_KEY, _CACHED_INDEX
 
     with get_conn() as conn:
-        meta = conn.execute("SELECT COUNT(*) AS cnt, COALESCE(MAX(id), 0) AS max_id FROM segments").fetchone()
-        key = (get_db_path(), meta["cnt"], meta["max_id"])
+        meta = conn.execute(
+            "SELECT COUNT(*) AS cnt, COALESCE(MAX(id), 0) AS max_id, "
+            "SUM(CASE WHEN embedding IS NOT NULL AND embedding != '' THEN 1 ELSE 0 END) AS emb_cnt "
+            "FROM segments"
+        ).fetchone()
+        index_meta = get_index_meta(conn)
+        stored_model = index_meta.get("embedding_model", "").strip()
+        stored_updated = index_meta.get("embedding_updated_at", "")
+        key = (get_db_path(), meta["cnt"], meta["max_id"], int(meta["emb_cnt"] or 0), stored_model, stored_updated)
         if _CACHED_INDEX is not None and _CACHE_KEY == key:
             return _CACHED_INDEX
 
@@ -76,14 +90,25 @@ async def load_hybrid_index() -> HybridIndex:
 
     dense_ids = []
     embeddings = []
+    expected_dim = 0
     for r in rows:
         if r["embedding"]:
+            try:
+                vec = json.loads(r["embedding"])
+            except Exception:
+                continue
+            if not isinstance(vec, list) or not vec:
+                continue
+            if not expected_dim:
+                expected_dim = len(vec)
+            if len(vec) != expected_dim:
+                continue
             dense_ids.append(r["id"])
-            embeddings.append(json.loads(r["embedding"]))
+            embeddings.append(vec)
     if embeddings:
-        dense = DenseIndex(dense_ids, np.array(embeddings))
+        dense = DenseIndex(dense_ids, np.array(embeddings), model=stored_model, enforce_model=True)
     else:
-        dense = DenseIndex([], np.zeros((0, 0)))
+        dense = DenseIndex([], np.zeros((0, 0)), model=stored_model, enforce_model=True)
 
     _CACHED_INDEX = HybridIndex(bm25, dense, segment_ids)
     _CACHE_KEY = key

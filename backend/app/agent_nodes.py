@@ -22,12 +22,15 @@ async def retrieve_node(state: AgentState) -> AgentState:
     note = boundary = ""
     degraded = False
     strategy = {"material": "cms_materials", "person": "person_exact_scoped",
-                "compare": "compare_balanced", "vague": "ask_clarification"}.get(intent, "archive_search")
+                "compare": "compare_balanced", "vague": "ask_clarification",
+                "chat": "direct_chat"}.get(intent, "archive_search")
     stop = "evidence_ready"
     try:
         if hf.get("is_live_activity"):
             stop = "no_live_source"
             boundary = "内部资料只包含历史活动，没有实时排期、名额和报名状态。请通过公司官方活动平台核实，或改查历史活动方案。"
+        elif intent == "chat":
+            stop = "direct_chat"
         elif intent == "vague":
             stop = "clarification"
         else:

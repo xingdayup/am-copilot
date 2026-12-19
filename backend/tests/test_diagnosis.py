@@ -32,3 +32,11 @@ def test_diagnose_fills_missing_keys(monkeypatch):
     assert result["core_problems"] == []
     assert result["strengths"] == []
     assert result["hard_filters"] == {}
+
+
+def test_basic_greetings_and_short_business_queries_are_not_vague():
+    for msg in ("你是谁？", "你好", "你能做什么？", "介绍一下你自己"):
+        assert asyncio.run(diagnosis_module.diagnose(msg))["intent"] == "chat"
+    assert asyncio.run(diagnosis_module.diagnose("钙片方案"))["intent"] == "advise"
+    assert asyncio.run(diagnosis_module.diagnose("钙片"))["intent"] != "vague"
+    assert asyncio.run(diagnosis_module.diagnose("低职级案例"))["intent"] == "vague"

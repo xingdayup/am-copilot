@@ -148,3 +148,65 @@ def test_long_line_is_split_on_sentence_boundary():
     assert any("课前" in chunk for offset, chunk in spans)
     assert "".join(chunk for offset, chunk in spans).strip() == line.strip()
     assert all(chunk.endswith(("。", "；", "！", "？")) for offset, chunk in spans)
+
+
+@pytest.mark.asyncio
+async def test_chat_intent_uses_model_online_and_intro_offline(monkeypatch):
+    audit_offline = {}
+    offline_answer = await generation.generate_answer(
+        _diagnosis("你是谁？", "chat"), [], [], [], audit=audit_offline
+    )
+    assert "AM Copilot" in offline_answer and audit_offline["mode"] == "rules"
+
+    class Online:
+        online = True
+
+    async def fake_chat(*args, **kwargs):
+        return "我是 AM Copilot，可以帮你检索一线案例、查找物料并设计辅导方案。"
+
+    monkeypatch.setattr(generation, "get_settings", Online)
+    monkeypatch.setattr(generation, "chat_completion", fake_chat)
+    audit_online = {}
+    online_answer = await generation.generate_answer(
+        _diagnosis("你是谁？", "chat"), [], [], [], audit=audit_online
+    )
+    assert "AM Copilot" in online_answer and audit_online["mode"] == "model_chat"
+
+
+@pytest.mark.asyncio
+async def test_model_tailored_plan_replaces_generic_group_template(monkeypatch):
+    from app.coaching import guide_for
+
+    ev = [
+        {"case_id": "CASE000010", "leader": "甲", "field": "content", "offset": 0, "side": "",
+         "evidence_quote": "甲在社群交流中将钙片与倍力健、维生素搭配推荐，并结合产后和骨骼保养场景切入。",
+         "has_full_text": True},
+    ]
+    meta = [{"case_id": "CASE000010", "title": "钙片搭配方案", "leader": "甲", "members": ["甲"],
+             "city": "东城", "city_tier": "二线城市", "rank_current": "营销经理", "has_full_text": True}]
+    # Offline fallback should not drag a product plan into the WeChat group-chat template.
+    assert "翻看最近的群消息" not in guide_for("帮我做钙片相关的方案", ev).check
+
+    plan = {
+        "selected": [0],
+        "focus": {"text": "建议AM引导ABO为陌生客户建立月度回访档案。", "evidence": [0]},
+        "plan_summary": "现有案例以零星提及钙片为主，建议AM引导ABO从骨骼保养与营养搭配场景切入共创钙片推广方案。",
+        "coaching": [
+            {"text": "建议AM引导ABO将钙片与倍力健、维生素搭配推荐。", "evidence": 0},
+        ],
+        "steps": [
+            {"title": "明确受众场景", "detail": "建议AM先与ABO梳理重点关注骨骼保养或产后恢复的客户群体，聚焦核心痛点。"},
+            {"title": "设计搭配体验", "detail": "建议将钙片与日常营养素组合设计轻体验环节，让客户直观理解搭配逻辑。"},
+            {"title": "约定体验回访", "detail": "建议在体验后约定跟进节点，收集客户真实体感与疑问再做针对性调整。"},
+        ],
+        "opening": "“在你的客户里，最常主动问到补钙或骨骼保养的是哪一类朋友？我们先从他们的日常场景切入。”",
+        "review": "下次复盘重点观察客户对钙片搭配方案的主动提问点与持续反馈。",
+        "gap": False,
+    }
+    _online(monkeypatch, plan)
+    audit = {}
+    answer = await generation.generate_answer(_diagnosis("帮我做钙片相关的方案", "advise"), ev, [], meta, audit=audit)
+    assert audit["coaching"] == "model_plan"
+    assert answer.splitlines()[0].startswith("> 核心结论：现有案例以零星提及钙片为主")
+    assert "明确受众场景" in answer and "设计搭配体验" in answer
+    assert "翻看最近的群消息" not in answer and "最常主动问到补钙" in answer

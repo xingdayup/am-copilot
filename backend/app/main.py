@@ -8,7 +8,7 @@ from fastapi.responses import StreamingResponse
 
 from app import auth
 from app.config import get_settings
-from app.database import get_conn, init_db
+from app.database import get_conn, init_db, inspect_embedding_status
 from app.ingestion import add_case_from_text, preview_case
 from app.material_index import get_materials_for_cases, search_materials, _summarize_attachments
 from app.models import ChatRequest, ChatResponse, AddCaseRequest, AddCaseResponse
@@ -48,6 +48,7 @@ def get_stats():
         links = conn.execute("SELECT COUNT(*) FROM case_material_links").fetchone()[0]
         enriched_cities = conn.execute("SELECT COUNT(*) FROM cases WHERE city != '' AND city IS NOT NULL").fetchone()[0]
         enriched_ranks = conn.execute("SELECT COUNT(*) FROM cases WHERE rank_current != '' AND rank_current IS NOT NULL").fetchone()[0]
+        embedding = inspect_embedding_status(conn, get_settings().embedding_gateway)
     return {
         "cases": cases,
         "full_text_cases": full_text_cases,
@@ -57,6 +58,7 @@ def get_stats():
         "case_material_links": links,
         "enriched_cities": enriched_cities,
         "enriched_ranks": enriched_ranks,
+        "embedding": embedding,
     }
 
 
