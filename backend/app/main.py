@@ -1,24 +1,27 @@
 import json
-import secrets
-import base64
 from contextlib import asynccontextmanager
 from typing import Optional
 
-from fastapi import FastAPI, HTTPException, Query, Request, Response
-from app.config import get_settings
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 
+from app import auth
+from app.config import get_settings
 from app.database import get_conn, init_db
 from app.ingestion import add_case_from_text, preview_case
 from app.material_index import get_materials_for_cases, search_materials, _summarize_attachments
 from app.models import ChatRequest, ChatResponse, AddCaseRequest, AddCaseResponse
 from app.pipeline import run_chat, run_chat_stream
 
+
 @asynccontextmanager
 async def lifespan(app):
     init_db()
+    app.state.sessions = {}
+    app.state.failed_logins = []
     yield
+    app.state.sessions.clear()
 
 
 app = FastAPI(title="AM Copilot", lifespan=lifespan)
@@ -30,16 +33,8 @@ app.add_middleware(
 )
 
 
-@app.middleware("http")
-async def demo_login(request: Request, call_next):
-    cfg = get_settings()
-    if cfg.demo_user or cfg.demo_password:
-        if not (cfg.demo_user and cfg.demo_password):
-            return Response("Incomplete demo login configuration", status_code=503)
-        expected = b"Basic " + base64.b64encode(f"{cfg.demo_user}:{cfg.demo_password}".encode())
-        if not secrets.compare_digest(request.headers.get("Authorization", "").encode(), expected):
-            return Response(status_code=401, headers={"WWW-Authenticate": 'Basic realm="AM Copilot", charset="UTF-8"'})
-    return await call_next(request)
+app.middleware("http")(auth.protect)
+app.include_router(auth.router)
 
 
 @app.get("/api/stats")
@@ -193,10 +188,12 @@ async def chat(req: ChatRequest):
 
 
 @app.post("/api/chat/stream")
-async def chat_stream(req: ChatRequest):
+async def chat_stream(req: ChatRequest, request: Request):
     async def event_source():
         try:
             async for event, payload in run_chat_stream(req):
+                if get_settings().demo_user and not auth.remaining(request):
+                    return
                 data = json.dumps(payload, ensure_ascii=False)
                 yield f"event: {event}\ndata: {data}\n\n"
         except Exception as e:

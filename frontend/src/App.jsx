@@ -38,7 +38,7 @@ function loadInitialSessions() {
   return [createBlankSession()];
 }
 
-export default function App() {
+export default function App({ username, onLogout }) {
   const [activeView, setActiveView] = useState("briefing"); // briefing | cases | materials
   const [stats, setStats] = useState(null);
   const [sessions, setSessions] = useState(loadInitialSessions);
@@ -313,6 +313,8 @@ export default function App() {
   return (
     <div className="flex flex-col h-dvh w-full overflow-hidden" style={{ background: "var(--bg)" }}>
       <Masthead
+        username={username}
+        onLogout={onLogout}
         activeView={activeView}
         onViewChange={setActiveView}
         sessions={sessions}

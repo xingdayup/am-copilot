@@ -76,21 +76,27 @@ def test_portable_uses_only_local_config(tmp_path, monkeypatch, capsys):
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("LLM_BASE_URL", "https://ambient.invalid")
     monkeypatch.setenv("LLM_API_KEY", "ambient-secret")
+    monkeypatch.setenv("DEMO_USER", "ambient")
+    monkeypatch.setenv("DEMO_PASSWORD", "ambient-secret")
     source = Path(__file__).resolve().parents[2] / "packaging/windows/launch.py"
     launcher = tmp_path / "launch.py"
     launcher.write_bytes(source.read_bytes())
     configure = runpy.run_path(str(launcher))["configure"]
     configure()
     assert not get_settings().online and not get_settings().embedding_gateway.enabled
+    assert not get_settings().demo_user and not get_settings().demo_password
     (tmp_path / ".env").write_text(
         "LLM_API_KEY=file-secret\nLLM_BASE_URL=https://chat.invalid/v1\nLLM_MODEL=sample\n"
+        "DEMO_USER=sample\nDEMO_PASSWORD=test-secret\n"
         "ENABLE_WEB_SEARCH=true\nBOCHA_API_KEY=web-secret\n", encoding="utf-8-sig")
     configure()
     cfg = get_settings()
     assert cfg.online and cfg.chat_gateway.api_key == "file-secret" and not cfg.embedding_gateway.enabled
     assert not cfg.enable_web_search
+    assert cfg.demo_user == "sample" and cfg.demo_password == "test-secret"
     configure(True)
     assert not get_settings().online
+    assert get_settings().demo_user == "sample"
     assert "secret" not in capsys.readouterr().out
 
 

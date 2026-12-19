@@ -2,11 +2,11 @@
 
 AM Copilot 帮助属地战略导航顾问（AM）从一线案例中找到可借鉴的做法，辅导领导人（ABO）解决业务问题。回答正文给出辅导步骤、沟通话术和跟进建议，右侧「参考资料」可核对案例原文、物料和检索过程。
 
-**[下载 Windows x64 完整包 v2（约 44 MB）][windows]** · [发布说明与 SHA-256 校验值][release] · [仅下载数据（约 14 MB）][data]
+**[下载 Windows x64 完整包 v2.1（约 44 MB）][windows]** · [发布说明与 SHA-256 校验值][release] · [仅下载数据（约 14 MB）][data]
 
 ## 团队快速启动
 
-**v2 默认离线，支持独立配置对话模型和向量模型。** 从旧版升级时，请解压到新目录。v2 沿用上一版数据快照和解压口令，旧目录里的新增案例不会自动迁移。
+**v2.1 新增可选的账号登录，默认离线、免登录。** 升级请解压到新目录，保留原目录。数据快照和解压口令沿用 v2，个人配置和新增案例不会自动迁移。
 
 适用于 Windows 10 / 11 x64。完整包已包含工作台、运行环境和数据快照，无需安装 Python、Node.js 或 Docker，也无需配置密钥或重建索引。
 
@@ -16,6 +16,31 @@ AM Copilot 帮助属地战略导航顾问（AM）从一线案例中找到可借�
 4. 如果浏览器没有打开，访问启动窗口中 `Ready` 后的网址。默认地址为 <http://127.0.0.1:5199/>，端口被占用时会自动换用其他端口。按 `Ctrl+C` 停止服务。
 
 首次启动前可双击 `Verify.cmd` 核对文件和数据库。看到 `Checksums and database OK.` 即通过。新增案例会写入本地数据库，之后校验可能提示文件已变化。要恢复初始快照，请解压到新目录，保留原目录中的修改。
+
+## 启用账号登录（可选）
+
+团队共用一组账号。登录密码由你在本机设置，与压缩包的解压口令分开。无需注册，无需处理数据库。
+
+1. Windows 完整包双击 `Configure.cmd`，源码版打开项目根目录的 `.env`。如果文件不存在，先复制 [`.env.example`](.env.example) 并命名为 `.env`。
+2. 在下面两行的等号后分别填写账号和密码，保存文件。升级时如果已有同名配置，请修改原来的两行。
+3. 在旧启动窗口按 `Ctrl+C` 停止服务，再双击 `Start.cmd`。源码版重新执行原启动命令。浏览器会先显示登录页。
+
+```dotenv
+DEMO_USER=
+DEMO_PASSWORD=
+```
+
+| Windows 版 `Check-Config.cmd` 显示 | 登录行为 |
+| --- | --- |
+| `Login: enabled` | 账号和密码齐全，登录后可访问工作台 |
+| `Login: disabled` | 两项都为空，直接进入工作台 |
+| `Login: incomplete` | 仅填了一项，补齐或同时清空后重启 |
+
+登录有效期为 8 小时。刷新页面可继续使用，点击右上角「退出」或重启服务后需要重新登录。退出会关闭当前页面的业务内容并通知同一浏览器的其他工作台标签页。历史对话仍保存在本机浏览器。登录和模型配置相互独立，离线模式也可登录。
+
+**使用范围**　共享账号只控制工作台和业务接口访问。能读取本机目录的人仍能访问数据库和配置文件。请勿把填有密码或密钥的 `.env` 交给他人。此版本不提供注册、找回密码或多用户权限管理。
+
+直接调用 API 时，先请求 `GET /api/auth/status` 查看 `enabled` 和 `authenticated`。启用登录后，向 `POST /api/auth/login` 提交含 `username` 和 `password` 的 JSON，后续请求携带返回的会话 Cookie。调用 `POST /api/auth/logout` 退出。旧版 HTTP Basic 登录已由页面登录替代。
 
 ## 配置模型（可选）
 
@@ -48,7 +73,7 @@ EMBEDDING_MODEL=your-embedding-model
 - 网关需支持 Bearer 鉴权。程序自动追加 `/chat/completions` 或 `/embeddings`，基础地址中无需重复填写。对话模型需支持 JSON 输出。
 - 即使用同一个网关，也请分别填写两组。旧版源码的 `DEEPSEEK_BASE_URL` 和 `DEEPSEEK_API_KEY` 仍可成对共用。一旦填写任一新版地址或密钥，两个服务都停止使用旧凭据。
 - **已有数据请沿用建库时的向量模型。** 不同模型即使维度相同也可能无法比较。无法确认时，建议只配对话模型。修改配置不会自动重建已有向量。
-- Windows 包仅读取解压目录中的模型配置，外部搜索始终关闭。请勿将 `.env`、解压口令或内部资料放入版本库。
+- Windows 包从解压目录的 `.env` 读取模型与登录配置，外部搜索始终关闭。请勿将 `.env`、解压口令或内部资料放入版本库。
 
 ## 试一次业务辅导
 
@@ -96,7 +121,7 @@ powershell -NoProfile -File .\Start-Demo.ps1 -Sample
 powershell -NoProfile -File .\Start-Demo.ps1
 ```
 
-启动脚本仅监听本机地址。可同时设置 `DEMO_USER` 和 `DEMO_PASSWORD` 启用单机演示登录。请勿将口令、密钥、业务原文、数据库、内部物料链接、评测题或运行轨迹提交到 Git 或公开讨论区。
+启动脚本仅监听本机地址。请勿将口令、密钥、业务原文、数据库、内部物料链接、评测题或运行轨迹提交到 Git 或公开讨论区。
 
 ## 内部数据准备
 
@@ -158,7 +183,7 @@ $out = "backend/data/eval/replay-$(Get-Date -Format yyyyMMdd-HHmmss).json"
 - [项目说明书](docs/项目说明书.md) · [评测分析报告](docs/eval/W4-评测分析报告.md)
 - 开发分支为 `feature/mvp`。变更通过 Pull Request 提交，禁止直接推送 `main`。目标为 `dev` 的非草稿 PR 会自动合并，需要评审时请先开草稿。
 
-[windows]: https://github.com/xingdayup/am-copilot/releases/download/team-v2.0.0/AM-Copilot-Windows-x64-v2.7z
-[release]: https://github.com/xingdayup/am-copilot/releases/tag/team-v2.0.0
-[data]: https://github.com/xingdayup/am-copilot/releases/download/team-v2.0.0/AM-Copilot-data-v2.7z
-[source]: https://github.com/xingdayup/am-copilot/archive/refs/tags/team-v2.0.0.zip
+[windows]: https://github.com/xingdayup/am-copilot/releases/download/team-v2.1.0/AM-Copilot-Windows-x64-v2.1.7z
+[release]: https://github.com/xingdayup/am-copilot/releases/tag/team-v2.1.0
+[data]: https://github.com/xingdayup/am-copilot/releases/download/team-v2.1.0/AM-Copilot-data-v2.1.7z
+[source]: https://github.com/xingdayup/am-copilot/archive/refs/tags/team-v2.1.0.zip
