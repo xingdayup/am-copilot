@@ -75,8 +75,16 @@ async def retrieve_node(state: AgentState) -> AgentState:
 async def generate_node(state: AgentState) -> AgentState:
     audit = {}
     state["answer"] = await generate_answer(
-        state["diagnosis"], state["retrieved_experiences"], state["materials"], state["case_meta"],
-        filter_note=state["filter_note"], boundary_notice=state["boundary_notice"], audit=audit)
+        state["diagnosis"],
+        state["retrieved_experiences"],
+        state["materials"],
+        state["case_meta"],
+        user_message=state["user_message"],
+        history=state.get("history"),
+        filter_note=state["filter_note"],
+        boundary_notice=state["boundary_notice"],
+        audit=audit,
+    )
     if state.get("public_section"):
         state["answer"] += "\n\n" + state["public_section"]
     state["trace"].append({"step": "generate", "detail": {"length": len(state["answer"]), **audit}})

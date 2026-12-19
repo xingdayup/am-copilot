@@ -199,149 +199,180 @@ def _model_discussion(plan, leaders, guide, query, request=""):
     return out
 
 
-async def generate_answer(diagnosis, experiences, materials, case_meta=None, user_message="", history=None,
-                          filter_note="", boundary_notice="", audit=None):
-    if audit is None:
-        audit = {}
-    audit.update(mode="rules", selected=[], material_ids=[])
-    intent = diagnosis["intent"]
-    query = diagnosis.get("query") or user_message
-    hf = diagnosis["hard_filters"]
-    if hf.get("is_live_activity") or ("读取暂时失败" in boundary_notice and not experiences):
-        return "> 核心结论：" + boundary_notice
-    if intent == "chat":
-        if get_settings().online:
-            try:
-                reply = await chat_completion(
-                    [{"role": "system", "content": CHAT_PROMPT},
-                     {"role": "user", "content": query}],
-                    json_mode=False,
-                    temperature=0.4,
-                )
-                text = (reply or "").strip()
-                if text:
-                    audit["mode"] = "model_chat"
-                    return text
-            except Exception as exc:
-                audit["reason"] = type(exc).__name__
-        return ("> 核心结论：我是 AM Copilot，面向属地战略导航顾问（AM）的智能备课与业务赋能助手。\n\n"
-                "## 我可以帮你做什么\n"
-                "1. **查一线案例**：按业务卡点、主题、城市或职级检索真实领导人案例，并附可核对的原文出处。\n"
-                "2. **找物料与方案**：检索内部活动方案、PPT、海报与产品资料线索。\n"
-                "3. **生成辅导思路**：结合真实案例帮你设计辅导 ABO 的行动步骤、沟通话术和复盘重点。\n\n"
-                "你可以直接告诉我业务场景，例如：“EM 以下的领导人怎么用读书会吸引新朋友？”或“帮我做钙片相关的推广方案”。")
-    if intent == "vague":
-        return ("> 核心结论：请先确认你想解决的业务问题，我会据此选择案例或物料。\n\n"
-                "## 建议进一步聚焦\n1. 想让更多新朋友参与，还是改善入群后的转化和留存？\n"
-                "2. 想看领导人的实际做法，还是找能直接使用的活动资料？\n"
-                "如果有城市、职级或目标人群，也可以一起补充。")
-    if not experiences and not materials:
-        return "> 核心结论：" + filter_note + "未找到可核实的直接资料。请补充对象全名、主题或放宽条件后重试。" + boundary_notice
+_OFFLINE_CHAT_INTRO = (
+    "> 核心结论：我是 AM Copilot，面向属地战略导航顾问（AM）的智能备课与业务赋能助手。\n\n"
+    "## 我可以帮你做什么\n"
+    "1. **查一线案例**：按业务卡点、主题、城市或职级检索真实领导人案例，并附可核对的原文出处。\n"
+    "2. **找物料与方案**：检索内部活动方案、PPT、海报与产品资料线索。\n"
+    "3. **生成辅导思路**：结合真实案例帮你设计辅导 ABO 的行动步骤、沟通话术和复盘重点。\n\n"
+    "你可以直接告诉我业务场景，例如：“EM 以下的领导人怎么用读书会吸引新朋友？”或“帮我做钙片相关的推广方案”。"
+)
 
-    meta = {c["case_id"]: c for c in case_meta or []}
-    if intent == "person" and re.search("所属城市|哪个城市|哪里人|所在城市|哪个群|属地在哪", query):
-        match = next((e for e in experiences if meta[e["case_id"]]["city"] and
-                      "群" not in meta[e["case_id"]]["city"]), None)
-        if not match:
-            match = next((e for e in experiences if meta[e["case_id"]]["city"]), None)
+_VAGUE_PROMPT = (
+    "> 核心结论：请先确认你想解决的业务问题，我会据此选择案例或物料。\n\n"
+    "## 建议进一步聚焦\n1. 想让更多新朋友参与，还是改善入群后的转化和留存？\n"
+    "2. 想看领导人的实际做法，还是找能直接使用的活动资料？\n"
+    "如果有城市、职级或目标人群，也可以一起补充。"
+)
+
+
+async def _render_chat_reply(query: str, audit: dict) -> str:
+    if get_settings().online:
+        try:
+            reply = await chat_completion(
+                [{"role": "system", "content": CHAT_PROMPT}, {"role": "user", "content": query}],
+                json_mode=False,
+                temperature=0.4,
+            )
+            text = (reply or "").strip()
+            if text:
+                audit["mode"] = "model_chat"
+                return text
+        except Exception as exc:
+            audit["reason"] = type(exc).__name__
+    return _OFFLINE_CHAT_INTRO
+
+
+def _render_person_shortcut(query: str, experiences: list, meta: dict, audit: dict):
+    if re.search("所属城市|哪个城市|哪里人|所在城市|哪个群|属地在哪", query):
+        match = next(
+            (e for e in experiences if meta[e["case_id"]]["city"] and "群" not in meta[e["case_id"]]["city"]),
+            None,
+        ) or next((e for e in experiences if meta[e["case_id"]]["city"]), None)
         if match:
             city = meta[match["case_id"]]["city"]
             audit["selected"] = [dict(case_id=match["case_id"], field="city", value=city)]
             return f"> 核心结论：档案标注的属地为{city}。\n\n出处：{_ref(match)}"
         return "> 核心结论：该人物档案未明确标注属地，无法据此确认所在城市。"
-    if intent == "person" and re.search(r"图(?:有吗|片|在哪里|在哪|可否|能否|下载)|有.*图[吗么？?]", query):
+    if re.search(r"图(?:有吗|片|在哪里|在哪|可否|能否|下载)|有.*图[吗么？?]", query):
         audit["selected"] = [{"case_id": e["case_id"], "field": "title"} for e in experiences[:1]]
-        return ("> 核心结论：目前检索到的是文字档案，无法从中确认有可用的原图或下载链接。\n\n"
-                "## 相关档案\n" + _ref(experiences[0]) + " " + meta[experiences[0]["case_id"]]["title"] +
-                "\n\n可继续按主题检索文字做法，或提供原图的完整物料名称。")
+        return (
+            "> 核心结论：目前检索到的是文字档案，无法从中确认有可用的原图或下载链接。\n\n"
+            "## 相关档案\n" + _ref(experiences[0]) + " " + meta[experiences[0]["case_id"]]["title"] +
+            "\n\n可继续按主题检索文字做法，或提供原图的完整物料名称。"
+        )
+    return None
 
-    primary = materials if intent == "material" else experiences
-    inputs = ([dict(i=i, name=m["material_title"], quotes=[q["text"] for q in m["quotes"]],
-                    files=[a["name"] for a in m["attachments"][:3]])
-               for i, m in enumerate(primary)] if intent == "material" else
-              [dict(i=i, source=e["case_id"], person=e["leader"], side=e["side"],
-                    field=e["field"], text=e["evidence_quote"]) for i, e in enumerate(primary)])
-    plan = {}
-    if get_settings().online and inputs:
-        try:
-            raw = await chat_completion([{"role": "system", "content": PLAN_PROMPT + (
-                                            "\n对比时额外输出 contrasts 对象，键为选中证据的序号字符串，值为该条原文里最能区分两方的连续短语（4至35字）。"
-                                            "各方分别选取核心动作或理念，逐字复制，不得补写。"
-                                            if intent == "compare" else "")},
-                                        {"role": "user", "content": json.dumps(
-                                            {"question": query, "intent": intent, "evidence": inputs},
-                                            ensure_ascii=False)}], json_mode=True, temperature=0)
-            plan = json.loads(raw)
-            if not isinstance(plan, dict) or not isinstance(plan.get("selected"), list):
-                raise ValueError("invalid selection")
-            audit["mode"] = "model_selection"
-        except Exception as exc:
-            plan = {}
-            audit.update(mode="extractive", reason=type(exc).__name__)
-    else:
+
+async def _request_model_plan(query: str, intent: str, primary: list, audit: dict) -> dict:
+    inputs = (
+        [
+            dict(i=i, name=m["material_title"], quotes=[q["text"] for q in m["quotes"]],
+                 files=[a["name"] for a in m["attachments"][:3]])
+            for i, m in enumerate(primary)
+        ]
+        if intent == "material"
+        else [
+            dict(i=i, source=e["case_id"], person=e["leader"], side=e["side"],
+                 field=e["field"], text=e["evidence_quote"])
+            for i, e in enumerate(primary)
+        ]
+    )
+    if not (get_settings().online and inputs):
         audit.update(mode="extractive", reason="offline" if primary else "no_cases")
-    indices = list(dict.fromkeys(i for i in plan.get("selected", []) if type(i) is int and 0 <= i < len(primary)))
-    gap = not indices or plan.get("gap", False)
-    audit["gap"] = bool(gap)
-    if intent == "material":
-        quote_indices = plan.get("quote_indices", {})
-        selected = []
-        order = indices or list(range(min(len(materials), 3)))
-        for i in order:
-            item = dict(materials[i])
-            j = quote_indices.get(str(i)) if isinstance(quote_indices, dict) else None
-            if type(j) is int and 0 <= j < len(item["quotes"]):
-                item["snippet"] = item["quotes"][j]["text"]
-            if re.search("游戏|互动|系列|主题|玩法|活动参考", query):
-                item["extra_quotes"] = [q["text"] for q in item["quotes"] if q["text"] != item["snippet"]
-                                        and re.search("游戏|互动|玩法|活动主题|系列", q["text"])][:1]
-            selected.append(item)
-        if not any(item["format_match"] for item in selected):
+        return {}
+    try:
+        extra_rule = (
+            "\n对比时额外输出 contrasts 对象，键为选中证据的序号字符串，值为该条原文里最能区分两方的连续短语（4至35字）。"
+            "各方分别选取核心动作或理念，逐字复制，不得补写。"
+            if intent == "compare" else ""
+        )
+        raw = await chat_completion(
+            [
+                {"role": "system", "content": PLAN_PROMPT + extra_rule},
+                {"role": "user", "content": json.dumps({"question": query, "intent": intent, "evidence": inputs}, ensure_ascii=False)},
+            ],
+            json_mode=True,
+            temperature=0,
+        )
+        plan = json.loads(raw)
+        if not isinstance(plan, dict) or not isinstance(plan.get("selected"), list):
+            raise ValueError("invalid selection")
+        audit["mode"] = "model_selection"
+        return plan
+    except Exception as exc:
+        audit.update(mode="extractive", reason=type(exc).__name__)
+        return {}
+
+
+def _render_material_answer(query: str, materials: list, plan: dict, indices: list, gap: bool, boundary_notice: str, audit: dict) -> str:
+    quote_indices = plan.get("quote_indices", {})
+    selected = []
+    for i in (indices or list(range(min(len(materials), 3)))):
+        item = dict(materials[i])
+        j = quote_indices.get(str(i)) if isinstance(quote_indices, dict) else None
+        if type(j) is int and 0 <= j < len(item["quotes"]):
+            item["snippet"] = item["quotes"][j]["text"]
+        if re.search("游戏|互动|系列|主题|玩法|活动参考", query):
+            item["extra_quotes"] = [
+                q["text"] for q in item["quotes"]
+                if q["text"] != item["snippet"] and re.search("游戏|互动|玩法|活动主题|系列", q["text"])
+            ][:1]
+        selected.append(item)
+
+    if not any(item["format_match"] for item in selected):
+        gap = True
+    # A launch date or an event audience cannot establish suitability.
+    facets = [
+        (r"肤质", r"肤质|干性肌|油性肌|敏感肌"),
+        (r"适用|适合.*人群", r"适用|适合|适宜|推荐人群"),
+        (r"上市.*年|哪年上市", r"(?:19|20)\d{2}年.{0,20}上市|上市.{0,20}(?:19|20)\d{2}年"),
+        (r"成分", r"成分|配方|原料"),
+    ]
+    required = [pattern for trigger, pattern in facets if re.search(trigger, query)]
+    if required:
+        named = re.match(r"(?:请问|请介绍|帮我查一下)?([一-龥A-Za-z0-9]{2,20}?(?:精华|面霜|乳液|面膜|饮品|胶囊|净水器|片|粉))", query)
+        matching = [
+            item for item in selected
+            if (not named or named[1] in item["snippet"]) and all(re.search(p, item["snippet"]) for p in required)
+        ]
+        if matching:
+            selected = matching
+        else:
             gap = True
-        # A launch date or an event audience cannot establish suitability.
-        facets = [(r"肤质", r"肤质|干性肌|油性肌|敏感肌"),
-                  (r"适用|适合.*人群", r"适用|适合|适宜|推荐人群"),
-                  (r"上市.*年|哪年上市", r"(?:19|20)\d{2}年.{0,20}上市|上市.{0,20}(?:19|20)\d{2}年"),
-                  (r"成分", r"成分|配方|原料")]
-        required = [pattern for trigger, pattern in facets if re.search(trigger, query)]
-        if required:
-            named = re.match(r"(?:请问|请介绍|帮我查一下)?([一-龥A-Za-z0-9]{2,20}?(?:精华|面霜|乳液|面膜|饮品|胶囊|净水器|片|粉))", query)
-            matching = [item for item in selected
-                        if (not named or named[1] in item["snippet"])
-                        and all(re.search(p, item["snippet"]) for p in required)]
-            if matching:
-                selected = matching
-            else:
-                gap = True
-        audit["gap"] = bool(gap)
-        if gap and re.search("适用|效果|功效|肤质|成分|年份|上市|人群|卖点|搭配", query):
-            audit["material_ids"] = [item["id"] for item in selected[:3]]
-            references = [f"{i}. **{item['material_title']}** [CMS {item['article_id']}]" for i, item in enumerate(selected[:3], 1)]
-            missing = next((label for label in ("肤质", "人群", "成分", "上市年份", "卖点", "搭配")
-                            if label in query), "产品信息")
-            return "\n\n".join([f"> 核心结论：现有资料不足以核实所问的{missing}。请先核对产品全名、版本和正式产品说明，不能从活动记录或相似产品推断。",
-                               "## 可继续核对的物料线索", *references, "## 使用与时效边界", boundary_notice])
-        if re.search(r"开场|致辞", query) and re.search("PPT|课件|幻灯", query, re.I):
-            from app.material_index import attachment_match
-            if gap or not any(attachment_match(a, "ppt") and re.search("开场|致辞", a["name"])
-                              for m in selected for a in m["attachments"]):
-                audit["gap"] = True
-                return "\n\n".join(["> 核心结论：未核实有符合主题的开场课件。下面的提纲可用于自拟开场。",
-                    "## AM 自拟开场提纲（非原课件）",
-                    "1. 欢迎页　欢迎各位。今天大家最希望带走一个什么问题的答案？请先写下来。",
-                    "2. 互动页　请用一句话分享最近遇到的困惑。主持人归纳共性问题，和讲师确认本次能覆盖的范围。",
-                    "3. 引入页　请讲师结合课程目标回应大家的期待。结束前再看开场写下的问题，确认下一步。",
-                    *_materials(selected, boundary_notice, audit)])
-        summary = ("仅找到邻近主题的资料，无法确认完全符合所问内容或版本。" if gap else
-                   f"建议先查看《{selected[0]['material_title'].strip('《》')}》，再核对原文及附件。")
-        return "\n\n".join(["> 核心结论：" + summary, *_materials(selected, boundary_notice, audit)])
+
+    audit["gap"] = bool(gap)
+    if gap and re.search("适用|效果|功效|肤质|成分|年份|上市|人群|卖点|搭配", query):
+        audit["material_ids"] = [item["id"] for item in selected[:3]]
+        references = [f"{i}. **{item['material_title']}** [CMS {item['article_id']}]" for i, item in enumerate(selected[:3], 1)]
+        missing = next((label for label in ("肤质", "人群", "成分", "上市年份", "卖点", "搭配") if label in query), "产品信息")
+        return "\n\n".join([
+            f"> 核心结论：现有资料不足以核实所问的{missing}。请先核对产品全名、版本和正式产品说明，不能从活动记录或相似产品推断。",
+            "## 可继续核对的物料线索", *references, "## 使用与时效边界", boundary_notice,
+        ])
+    if re.search(r"开场|致辞", query) and re.search("PPT|课件|幻灯", query, re.I):
+        from app.material_index import attachment_match
+        if gap or not any(
+            attachment_match(a, "ppt") and re.search("开场|致辞", a["name"])
+            for m in selected for a in m["attachments"]
+        ):
+            audit["gap"] = True
+            return "\n\n".join([
+                "> 核心结论：未核实有符合主题的开场课件。下面的提纲可用于自拟开场。",
+                "## AM 自拟开场提纲（非原课件）",
+                "1. 欢迎页　欢迎各位。今天大家最希望带走一个什么问题的答案？请先写下来。",
+                "2. 互动页　请用一句话分享最近遇到的困惑。主持人归纳共性问题，和讲师确认本次能覆盖的范围。",
+                "3. 引入页　请讲师结合课程目标回应大家的期待。结束前再看开场写下的问题，确认下一步。",
+                *_materials(selected, boundary_notice, audit),
+            ])
+    summary = (
+        "仅找到邻近主题的资料，无法确认完全符合所问内容或版本。" if gap
+        else f"建议先查看《{selected[0]['material_title'].strip('《》')}》，再核对原文及附件。"
+    )
+    return "\n\n".join(["> 核心结论：" + summary, *_materials(selected, boundary_notice, audit)])
+
+
+def _render_case_answer(diagnosis, experiences, materials, meta, plan, indices, gap,
+                        user_message, filter_note, boundary_notice, audit) -> str:
+    intent = diagnosis["intent"]
+    query = diagnosis.get("query") or user_message
+    hf = diagnosis["hard_filters"]
+
     ordered = [experiences[i] for i in indices]
     target = 5 if re.search("分别|各自|逐一", query) else 4
-    candidates = experiences
-    if not ordered and (intent == "compare" or actionable(query)):
-        candidates = prioritized(experiences, query)
+    candidates = prioritized(experiences, query) if (not ordered and (intent == "compare" or actionable(query))) else experiences
     chosen = _select(ordered or candidates, list(range(len(ordered))), intent, target)
-    groups = list(dict.fromkeys(e["side"] for e in experiences if e["side"])) if intent in ("advise","topic") else []
+    groups = list(dict.fromkeys(e["side"] for e in experiences if e["side"])) if intent in ("advise", "topic") else []
     if groups:
         chosen = [next(e for e in ordered + experiences if e["side"] == group) for group in groups]
     if intent == "compare" and ordered:
@@ -349,6 +380,7 @@ async def generate_answer(diagnosis, experiences, materials, case_meta=None, use
         if missing:
             chosen = _select(experiences, indices, intent, 4)
             gap = True
+
     if not materials and not boundary_notice:
         contrasts = plan.get("contrasts")
         if intent == "compare" and isinstance(contrasts, dict):
@@ -360,10 +392,11 @@ async def generate_answer(diagnosis, experiences, materials, case_meta=None, use
         brief = grounded_brief(diagnosis, chosen, meta, filter_note, audit)
         if brief is not None:
             return brief
+
     audit["selected"] = [{k: e[k] for k in ("case_id", "field", "offset", "leader")} for e in chosen]
     leaders = {n for m in meta.values() for n in m.get("members", [])}
-    raw_tips = plan.get("coaching", [])
     tips, dropped = [], 0
+    raw_tips = plan.get("coaching", [])
     if isinstance(raw_tips, list):
         for item in raw_tips:
             text, refs = _validated_tip(item, experiences, leaders, single_ref=True)
@@ -377,6 +410,7 @@ async def generate_answer(diagnosis, experiences, materials, case_meta=None, use
         focus = ""
     audit["dropped_tips"] = dropped
     audit["focus_grounded"] = bool(focus)
+
     bodies = [e for e in chosen if e["field"] == "content" and e["has_full_text"]]
     coach = bodies and actionable(query) and (not gap or audit["mode"] == "extractive")
     if coach:
@@ -395,9 +429,7 @@ async def generate_answer(diagnosis, experiences, materials, case_meta=None, use
             lines.append("## 分组辅导重点")
             for source in bodies:
                 label = re.sub(r"[\n\r#*<>\[\]]", "", source["side"])[:40]
-                tip = next((text for text, e in tips if e == source), None)
-                if not tip:
-                    tip = guide_for("", [source]).check
+                tip = next((text for text, e in tips if e == source), None) or guide_for("", [source]).check
                 lines.append(f"- **{label}**　{tip} {_ref(source)}")
         elif tips:
             lines.append("## 给 AM 的赋能建议")
@@ -435,6 +467,7 @@ async def generate_answer(diagnosis, experiences, materials, case_meta=None, use
         lines = ["> 核心结论：" + summary]
         if filter_note:
             lines.append(filter_note)
+
     displayed = chosen[1:] if lines[0].startswith("> 核心结论：原档摘录") else chosen
     if displayed:
         lines.append("## 案例原档摘录")
@@ -451,6 +484,44 @@ async def generate_answer(diagnosis, experiences, materials, case_meta=None, use
     elif boundary_notice:
         lines.extend(["## 使用与时效边界", boundary_notice])
     return "\n\n".join(lines)
+
+
+async def generate_answer(diagnosis, experiences, materials, case_meta=None, user_message="", history=None,
+                          filter_note="", boundary_notice="", audit=None):
+    if audit is None:
+        audit = {}
+    audit.update(mode="rules", selected=[], material_ids=[])
+    intent = diagnosis["intent"]
+    query = diagnosis.get("query") or user_message
+    hf = diagnosis["hard_filters"]
+
+    if hf.get("is_live_activity") or ("读取暂时失败" in boundary_notice and not experiences):
+        return "> 核心结论：" + boundary_notice
+    if intent == "chat":
+        return await _render_chat_reply(query, audit)
+    if intent == "vague":
+        return _VAGUE_PROMPT
+    if not experiences and not materials:
+        return "> 核心结论：" + filter_note + "未找到可核实的直接资料。请补充对象全名、主题或放宽条件后重试。" + boundary_notice
+
+    meta = {c["case_id"]: c for c in case_meta or []}
+    if intent == "person":
+        shortcut = _render_person_shortcut(query, experiences, meta, audit)
+        if shortcut is not None:
+            return shortcut
+
+    primary = materials if intent == "material" else experiences
+    plan = await _request_model_plan(query, intent, primary, audit)
+    indices = list(dict.fromkeys(i for i in plan.get("selected", []) if type(i) is int and 0 <= i < len(primary)))
+    gap = not indices or plan.get("gap", False)
+    audit["gap"] = bool(gap)
+
+    if intent == "material":
+        return _render_material_answer(query, materials, plan, indices, gap, boundary_notice, audit)
+    return _render_case_answer(
+        diagnosis, experiences, materials, meta, plan, indices, gap,
+        user_message, filter_note, boundary_notice, audit,
+    )
 
 
 async def generate_answer_stream(diagnosis, experiences, materials, case_meta=None, user_message="", history=None,

@@ -3,11 +3,10 @@ import sys
 import time
 from typing import List, Dict, Any
 
-from app.agent_nodes import diagnose_node, retrieve_node
+from app.agent_nodes import diagnose_node, generate_node, retrieve_node
 from app.agent_state import AgentState
 from app.config import get_settings
 from app.generation import generate_answer_stream
-from app.graph import build_graph
 from app.models import ChatRequest, ChatResponse, Diagnosis
 from app.state import store
 from app.tracing import TraceLogger
@@ -65,38 +64,44 @@ def _initial_state(conversation_id: str, user_message: str, history: List[Dict[s
     )
 
 
+def _record_turn(conv, req_message: str, state: AgentState, answer: str, elapsed: float) -> None:
+    conv.turns.append({
+        "role": "user",
+        "message": req_message,
+        "query": state["diagnosis"].get("query", req_message),
+        "intent": state["intent"],
+        "hard_filters": dict(state["diagnosis"].get("hard_filters") or {}),
+        "answer": answer,
+        "clarify": state["intent"] == "vague",
+    })
+    conv.last_diagnosis = state["diagnosis"]
+    _log_turn(state, elapsed)
+
+
 async def run_chat(req: ChatRequest) -> ChatResponse:
     t0 = time.perf_counter()
     conv = store.get_or_create(req.conversation_id)
     trace_logger = TraceLogger()
-    initial_state = _initial_state(conv.conversation_id, req.message, conv.turns[-3:])
+    state = _initial_state(conv.conversation_id, req.message, conv.turns[-3:])
 
-    graph = build_graph()
-    final_state = await graph.ainvoke(initial_state)
+    state = await diagnose_node(state)
+    state = await retrieve_node(state)
+    state = await generate_node(state)
 
-    conv.turns.append({
-        "role": "user",
-        "message": req.message,
-        "query": final_state["diagnosis"].get("query", req.message),
-        "intent": final_state["intent"],
-        "hard_filters": dict(final_state["diagnosis"].get("hard_filters") or {}),
-        "answer": final_state["answer"],
-        "clarify": final_state["intent"] == "vague",
-    })
-    conv.last_diagnosis = final_state["diagnosis"]
+    elapsed = round(time.perf_counter() - t0, 2)
+    _record_turn(conv, req.message, state, state["answer"], elapsed)
 
-    for step in final_state["trace"]:
+    for step in state["trace"]:
         trace_logger.log(step["step"], step["detail"])
-    _log_turn(final_state, round(time.perf_counter() - t0, 2))
 
     return ChatResponse(
         conversation_id=conv.conversation_id,
-        answer=final_state["answer"],
+        answer=state["answer"],
         diagnosis=Diagnosis(**{
-            "intent": final_state["intent"],
-            "core_problems": final_state["diagnosis"].get("core_problems", []),
-            "strengths": final_state["diagnosis"].get("strengths", []),
-            "hard_filters": final_state["diagnosis"].get("hard_filters", {}),
+            "intent": state["intent"],
+            "core_problems": state["diagnosis"].get("core_problems", []),
+            "strengths": state["diagnosis"].get("strengths", []),
+            "hard_filters": state["diagnosis"].get("hard_filters", {}),
         }),
         trace=trace_logger.to_dict(),
     )
@@ -148,18 +153,7 @@ async def run_chat_stream(req: ChatRequest):
     elapsed = round(time.perf_counter() - t0, 2)
     state["answer"] = answer
     state["trace"].append({"step": "generate", "detail": {"length": len(answer), "elapsed": elapsed, **audit}})
-    _log_turn(state, elapsed)
-
-    conv.turns.append({
-        "role": "user",
-        "message": req.message,
-        "query": state["diagnosis"].get("query", req.message),
-        "intent": state["intent"],
-        "hard_filters": dict(state["diagnosis"].get("hard_filters") or {}),
-        "answer": answer,
-        "clarify": state["intent"] == "vague",
-    })
-    conv.last_diagnosis = state["diagnosis"]
+    _record_turn(conv, req.message, state, answer, elapsed)
 
     yield "done", {
         "conversation_id": conv.conversation_id,

@@ -1,19 +1,15 @@
-from langgraph.graph import StateGraph, END
-
+"""Lightweight sequential pipeline runner (replaces heavy LangGraph for a 3-step DAG)."""
+from app.agent_nodes import diagnose_node, generate_node, retrieve_node
 from app.agent_state import AgentState
-from app.agent_nodes import diagnose_node, retrieve_node, generate_node
 
 
-def build_graph():
-    workflow = StateGraph(AgentState)
+class _SequentialPipeline:
+    async def ainvoke(self, state: AgentState) -> AgentState:
+        state = await diagnose_node(state)
+        state = await retrieve_node(state)
+        state = await generate_node(state)
+        return state
 
-    workflow.add_node("diagnose", diagnose_node)
-    workflow.add_node("retrieve", retrieve_node)
-    workflow.add_node("generate", generate_node)
 
-    workflow.set_entry_point("diagnose")
-    workflow.add_edge("diagnose", "retrieve")
-    workflow.add_edge("retrieve", "generate")
-    workflow.add_edge("generate", END)
-
-    return workflow.compile()
+def build_graph() -> _SequentialPipeline:
+    return _SequentialPipeline()
