@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Clock, MessageSquare, Moon, Plus, Sun, Trash2 } from "lucide-react";
+import { Clock, LogOut, MessageSquare, Moon, Plus, Sun, Trash2, UserRound } from "lucide-react";
 import mark from "../mark.svg";
 
 const views = [
@@ -9,6 +9,8 @@ const views = [
 ];
 
 export default function Masthead({
+  username,
+  onLogout,
   activeView,
   onViewChange,
   sessions,
@@ -105,6 +107,14 @@ export default function Masthead({
           <MessageSquare size={21} />
           新建对话
         </button>
+        {username && (
+          <div className="account-actions">
+            <span className="account-name" title={username}><UserRound /><span>{username}</span></span>
+            <button type="button" aria-label="退出登录" title={username + " · 退出登录"} onClick={onLogout}>
+              <LogOut /><span>退出</span>
+            </button>
+          </div>
+        )}
       </div>
     </header>
   );

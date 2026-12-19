@@ -30,13 +30,18 @@ def configure(force_offline=False):
         os.environ[key] = values.get(key, defaults[key.lower()].default)
     offline = force_offline or values.get("OFFLINE", "false").lower() not in ("false", "0", "no", "off")
     os.environ.update(OFFLINE=str(offline), ENABLE_WEB_SEARCH="false", DATA_DIR=str(DATA), DATABASE_URL=str(DB),
-                      BOCHA_API_KEY="", DEMO_USER="", DEMO_PASSWORD="",
+                      BOCHA_API_KEY="", DEMO_USER=values.get("DEMO_USER", ""),
+                      DEMO_PASSWORD=values.get("DEMO_PASSWORD", ""),
                       LANGCHAIN_TRACING_V2="false", LANGSMITH_TRACING="false", LANGCHAIN_TRACING="false")
     for key in tuple(os.environ):
         if key.startswith(("LANGCHAIN_", "LANGSMITH_")) and "TRACING" not in key:
             del os.environ[key]
     get_settings.cache_clear()
     cfg = get_settings()
+    login = "enabled" if cfg.demo_user else "disabled"
+    if bool(cfg.demo_user) != bool(cfg.demo_password):
+        login = "incomplete (set both DEMO_USER and DEMO_PASSWORD, then restart)"
+    print("Login: " + login, flush=True)
     for label, gateway in (("Chat", cfg.chat_gateway), ("Embedding", cfg.embedding_gateway)):
         state = "configured" if gateway.enabled else "offline"
         if not gateway.offline and not gateway.enabled and (gateway.base_url or gateway.api_key):
@@ -46,7 +51,7 @@ def configure(force_offline=False):
 
 def check(verify):
     manifest = json.loads((ROOT / "version.json").read_text(encoding="utf-8"))
-    print("AM Copilot | " + manifest["commit"][:7] + " | Team v2", flush=True)
+    print("AM Copilot | " + manifest["commit"][:7] + " | Team v2.1", flush=True)
     for name, digest in manifest["files"].items():
         file = ROOT / name
         if not file.is_file():
