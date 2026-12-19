@@ -35,8 +35,17 @@ def test_diagnose_fills_missing_keys(monkeypatch):
 
 
 def test_basic_greetings_and_short_business_queries_are_not_vague():
-    for msg in ("你是谁？", "你好", "你能做什么？", "介绍一下你自己"):
+    for msg in ("你是谁？", "你好", "你吃了吗", "你能做什么？", "介绍一下你自己"):
         assert asyncio.run(diagnosis_module.diagnose(msg))["intent"] == "chat"
     assert asyncio.run(diagnosis_module.diagnose("钙片方案"))["intent"] == "advise"
     assert asyncio.run(diagnosis_module.diagnose("钙片"))["intent"] != "vague"
     assert asyncio.run(diagnosis_module.diagnose("低职级案例"))["intent"] == "vague"
+
+
+def test_domain_free_chitchat_classified_by_model(monkeypatch):
+    async def fake_chat(messages, json_mode=False, temperature=0.3):
+        return json.dumps({"intent": "chat", "core_problems": [], "strengths": [], "hard_filters": {}})
+
+    monkeypatch.setattr(diagnosis_module, "chat_completion", fake_chat)
+    res = asyncio.run(diagnosis_module.diagnose("今天周末去哪玩比较好"))
+    assert res["intent"] == "chat" and res["core_problems"] == []

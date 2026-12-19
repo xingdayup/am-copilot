@@ -16,9 +16,10 @@ DIAGNOSIS_PROMPT = """你是一位资深的安利业务战略顾问（AM）。
 4. topic：查询某个明确的社群主题、专题玩法或概念（如“美花社群运营路径”、“长客会引流做法”、“营养早餐转化会员”），且提问目标已比较具体。core_problems 放入 1-2 个主题问题，hard_filters 包含 "topic": "主题词"。
 5. advise：描述 ABO 或团队的具体现状与业务卡点，需要诊断问题并借鉴可迁移案例（如“EM以下新晋领导人社群活跃度低、老客转化慢怎么办”）。识别 1-3 个 core_problems、strengths（若有）、以及明确提及的 hard_filters（如 city_tier、rank）。
 6. vague：极短或宽泛、缺失具体目标与卡点的提问（例如仅输入“长客会”、“低职级案例”、“社群怎么运营”、“给点案例”）。core_problems 放入原始主题词，strengths 为空，hard_filters 仅放明确出现的条件（如 rank/topic）。
+7. chat：日常寒暄、生活闲聊、身份咨询或与安利/AM业务明显无关的对话（如“你好”、“你是谁”、“你吃了吗”、“今天天气怎么样”、“讲个笑话”）。core_problems 留空，strengths 留空，hard_filters 留空。
 
 严格输出 JSON 对象，包含以下键：
-- intent: "person" | "topic" | "advise" | "compare" | "material" | "vague"
+- intent: "person" | "topic" | "advise" | "compare" | "material" | "vague" | "chat"
 - core_problems: 字符串列表（最多 3 个）
 - strengths: 字符串列表
 - hard_filters: 字典（按需包含 person_name, topic, compare, city_tier, rank, is_live_activity）
@@ -31,8 +32,9 @@ _MATERIAL_KEYWORDS = (
 )
 _LIVE_ACTIVITY_KEYWORDS = ("本月", "本周", "下周", "近期", "报名", "排期", "正在进行", "即将开展")
 _CHAT_RE = re.compile(
-    r"^(?:(?:你好|您好|哈喽|嗨|hi|hello|hey|早安|早上好|中午好|下午好|晚上好|在吗|在不在|谢谢|感谢|辛苦了)[呀啊嘛呢哦哈！!？?。\s]*|"
-    r"(?:请问)?你(?:是谁|叫什么(?:名字)?|是干(?:什么|嘛)的|能(?:做|干|帮我做?)什么|会(?:做|干)?什么|有什么(?:功能|用)|怎么用)[呀啊呢吗？?！!。\s]*|"
+    r"^(?:(?:你好|您好|哈喽|嗨|hi|hello|hey|早安|早上好|中午好|下午好|晚上好|晚安|再见|拜拜|在吗|在不在|谢谢|感谢|辛苦了|哈哈+)[呀啊嘛呢哦哈！!？?。\s]*|"
+    r"(?:请问)?你(?:是谁|叫什么(?:名字)?|是干(?:什么|嘛)的|能(?:做|干|帮我做?)什么|会(?:做|干)?什么|有什么(?:功能|用)|怎么用|吃(?:饭)?了吗?|睡了吗?|忙吗?|累吗?|在干嘛|还好吗)[呀啊呢吗？?！!。\s]*|"
+    r"(?:吃(?:饭)?了吗|讲个笑话|今天天气怎么样)[呀啊呢吗？?！!。\s]*|"
     r"(?:请)?介绍(?:一下)?你(?:自己)?[呀啊呢？?！!。\s]*)$",
     re.I,
 )
@@ -40,6 +42,12 @@ _VAGUE_BARE_TOPICS = re.compile(r"^(?:长客会|大健康|美花|读书会|营�
 _SHORT_BUSINESS_HINT = re.compile(
     r"案例|怎么|如何|什么|为什么|方案|做法|方法|建议|卖点|成分|功效|肤质|话术|复盘|引流|留存|转化|活跃|骨干|带教|转型|"
     r"钙片|蛋白|益生菌|维生素|倍力健|纽崔莱|雅姿|净水|空气|精华|面霜|产品|物料|海报|课件|视频|活动|ppt",
+    re.I,
+)
+_DOMAIN_HINT = re.compile(
+    r"案例|社群|大群|小群|读书会|早餐|长客|大健康|美花|领导人|属地|职级|城市|团队|伙伴|客户|顾客|会员|业绩|营收|"
+    r"转化|引流|留存|活跃|复盘|辅导|赋能|话术|方案|物料|海报|课件|视频|活动|报名|排期|卖点|成分|功效|肤质|"
+    r"安利|纽崔莱|雅姿|逸新|益之源|皇后锅|倍力健|蛋白|钙|维生素|益生菌|净水|空气|精华|面霜|产品|AM|ABO|EM|DD|FC|EDC|CA|FAA",
     re.I,
 )
 
@@ -151,9 +159,17 @@ async def diagnose(user_message: str, history: Optional[List[dict]] = None) -> D
     result = _fallback_diagnose(text)
     result["query"] = text
     hf = result["hard_filters"]
-    # High-confidence rules are authoritative. Use the model for ambiguous goals and short subqueries.
+    # High-confidence rules are authoritative. Use the model for ambiguous goals, short subqueries,
+    # and domain-free utterances that may be casual chitchat rather than an archive lookup.
+    domain_free = (
+        result["intent"] in ("topic", "advise")
+        and not hf
+        and not result.get("terms")
+        and not _DOMAIN_HINT.search(text)
+    )
     if ((result["intent"] in ("advise", "topic") and len(text) >= 25 and not hf.get("case_ids"))
-            or (result["intent"] == "material" and not hf.get("is_live_activity"))):
+            or (result["intent"] == "material" and not hf.get("is_live_activity"))
+            or domain_free):
         try:
             context = json.dumps(result["terms"], ensure_ascii=False)
             raw = await chat_completion([{"role": "system", "content": DIAGNOSIS_PROMPT +
@@ -162,6 +178,11 @@ async def diagnose(user_message: str, history: Optional[List[dict]] = None) -> D
             plan = _extract_json_object(raw)
             if not isinstance(plan, dict):
                 raise ValueError("invalid plan")
+            if domain_free and plan.get("intent") == "chat":
+                result["intent"] = "chat"
+                result["core_problems"] = []
+                result["planner"] = "model"
+                return result
             for key in ("strengths", "core_problems"):
                 if isinstance(plan.get(key), list):
                     result[key] = [s[:80] for s in plan[key] if isinstance(s, str) and s.strip()][:3]
