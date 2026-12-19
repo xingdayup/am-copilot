@@ -184,9 +184,21 @@ async def build_embeddings(segment_ids: list):
     all_embeddings = []
     for i in range(0, len(texts), batch_size):
         all_embeddings.extend(await get_embedding(texts[i:i+batch_size]))
+    save_embeddings([r["id"] for r in rows], all_embeddings)
+
+
+def save_embeddings(ids, vectors):
+    """A different vector size would make the entire in-memory index unreadable."""
+    if not ids:
+        return
     with get_conn() as conn:
-        for r, emb in zip(rows, all_embeddings):
-            conn.execute("UPDATE segments SET embedding=? WHERE id=?", (json.dumps(emb, ensure_ascii=False), r["id"]))
+        conn.execute("BEGIN IMMEDIATE")
+        existing = conn.execute("SELECT embedding FROM segments WHERE embedding IS NOT NULL LIMIT 1").fetchone()
+        size = len(json.loads(existing["embedding"])) if existing else len(vectors[0])
+        if not size or len(ids) != len(vectors) or any(len(v) != size for v in vectors):
+            raise ValueError("Embedding dimensions do not match the archive")
+        conn.executemany("UPDATE segments SET embedding=? WHERE id=?",
+                         [(json.dumps(vector), sid) for sid, vector in zip(ids, vectors)])
         conn.commit()
 
 
@@ -288,9 +300,7 @@ async def add_case_from_text(raw_text: str) -> dict:
     # Embedding (best effort)
     try:
         emb = await get_embedding([text])
-        with get_conn() as conn:
-            conn.execute("UPDATE segments SET embedding=? WHERE id=?", (json.dumps(emb[0], ensure_ascii=False), segment_id))
-            conn.commit()
+        save_embeddings([segment_id], emb)
     except Exception:
         pass
 
@@ -328,7 +338,7 @@ async def build_index():
         compile_evidence(conn)
         conn.commit()
         segment_ids = [r[0] for r in conn.execute("SELECT id FROM segments ORDER BY id")]
-    if settings.online:
+    if settings.embedding_gateway.enabled:
         try:
             await build_embeddings(segment_ids)
         except Exception as exc:

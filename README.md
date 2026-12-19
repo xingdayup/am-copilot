@@ -2,9 +2,11 @@
 
 AM Copilot 帮助属地战略导航顾问（AM）从一线案例中找到可借鉴的做法，辅导领导人（ABO）解决业务问题。回答正文给出辅导步骤、沟通话术和跟进建议，右侧「参考资料」可核对案例原文、物料和检索过程。
 
-**[下载 Windows x64 完整包（约 44 MB）][windows]** · [发布说明与 SHA-256 校验值][release] · [仅下载数据（约 14 MB）][data]
+**[下载 Windows x64 完整包 v2（约 44 MB）][windows]** · [发布说明与 SHA-256 校验值][release] · [仅下载数据（约 14 MB）][data]
 
 ## 团队快速启动
+
+**v2 默认离线，支持独立配置对话模型和向量模型。** 从旧版升级时，请解压到新目录。v2 沿用上一版数据快照和解压口令，旧目录里的新增案例不会自动迁移。
 
 适用于 Windows 10 / 11 x64。完整包已包含工作台、运行环境和数据快照，无需安装 Python、Node.js 或 Docker，也无需配置密钥或重建索引。
 
@@ -14,6 +16,39 @@ AM Copilot 帮助属地战略导航顾问（AM）从一线案例中找到可借�
 4. 如果浏览器没有打开，访问启动窗口中 `Ready` 后的网址。默认地址为 <http://127.0.0.1:5199/>，端口被占用时会自动换用其他端口。按 `Ctrl+C` 停止服务。
 
 首次启动前可双击 `Verify.cmd` 核对文件和数据库。看到 `Checksums and database OK.` 即通过。新增案例会写入本地数据库，之后校验可能提示文件已变化。要恢复初始快照，请解压到新目录，保留原目录中的修改。
+
+## 配置模型（可选）
+
+只想用本地资料时，直接双击 `Start.cmd`。需要模型辅助时，请先确认团队已授权将问题、案例摘录或新增案例发送到相应网关，并确认费用。
+
+1. 双击 **`Configure.cmd`**。首次使用会从 [`.env.example`](.env.example) 创建同目录的 `.env`，以后只打开已有文件。请在本机编辑，勿分享含密钥的文件。
+2. 填写要启用的那一组，保存并关闭记事本。仅需对话模型时，向量配置全部留空。
+3. 双击 **`Check-Config.cmd`**。分别查看 `Chat` 和 `Embedding` 的状态。`configured` 表示本地配置齐全，`offline` 表示该服务未启用。检查过程不会请求网关，不能验证密钥、余额或模型权限。
+4. 在旧启动窗口按 `Ctrl+C` 停止服务，重新双击 **`Start.cmd`**。临时强制离线可在 PowerShell 中运行 `.\Start.cmd --offline`，或在 `.env` 中设置 `OFFLINE=true` 后重启。
+
+下面是两家不同网关的示例。请替换为实际的 HTTPS 基础地址、密钥和模型名称。
+
+```dotenv
+OFFLINE=false
+
+LLM_BASE_URL=https://chat.example.com/v1
+LLM_API_KEY=
+LLM_MODEL=your-chat-model
+
+EMBEDDING_BASE_URL=https://vector.example.com/v1
+EMBEDDING_API_KEY=
+EMBEDDING_MODEL=your-embedding-model
+```
+
+| 配置 | 用途 | 未配置或服务不可用时 |
+| --- | --- | --- |
+| `LLM_*` | 辅助理解问题、筛选案例证据、提取新增案例经验 | 使用本地规则和原文摘录回答 |
+| `EMBEDDING_*` | 为部分检索补充语义匹配，为新增案例生成向量 | 保留关键词和主题检索 |
+
+- 网关需支持 Bearer 鉴权。程序自动追加 `/chat/completions` 或 `/embeddings`，基础地址中无需重复填写。对话模型需支持 JSON 输出。
+- 即使用同一个网关，也请分别填写两组。旧版源码的 `DEEPSEEK_BASE_URL` 和 `DEEPSEEK_API_KEY` 仍可成对共用。一旦填写任一新版地址或密钥，两个服务都停止使用旧凭据。
+- **已有数据请沿用建库时的向量模型。** 不同模型即使维度相同也可能无法比较。无法确认时，建议只配对话模型。修改配置不会自动重建已有向量。
+- Windows 包仅读取解压目录中的模型配置，外部搜索始终关闭。请勿将 `.env`、解压口令或内部资料放入版本库。
 
 ## 试一次业务辅导
 
@@ -27,7 +62,7 @@ AM Copilot 帮助属地战略导航顾问（AM）从一线案例中找到可借�
 
 也可以点击「激活社群」或「查找活动物料」。工作台默认按问题和做法寻找相似案例。需要限制城市、职级时，请在问题里写明。上例中的“EM 以下”不含 EM 本级。
 
-团队版只在本机运行，关闭在线模型和外部搜索。物料中的附件链接仍受来源系统权限和网络限制，压缩包不含附件文件。实时活动安排和报名资格请向活动主办方确认。对话历史保存在当前浏览器，服务重启后请新建对话。
+工作台只监听本机地址。物料中的附件链接仍受来源系统权限和网络限制，压缩包不含附件文件。实时活动安排和报名资格请向活动主办方确认。对话历史保存在当前浏览器，服务重启后请新建对话。
 
 ## 从源码运行
 
@@ -53,9 +88,13 @@ powershell -NoProfile -File .\Start-Demo.ps1 -Sample
 
 试问“对比林知夏和周青禾的读书会做法”，在侧栏核对两人的原文。
 
-### 在线配置
+### 源码版在线配置
 
-仅在已获授权并确认额度后启用在线服务。在线建库、问答和模型评审可能将内部文本发送至配置的网关。参照 `.env.example` 在仓库根目录配置 `.env`，使用本地业务库启动时去掉 `-Offline`。模型不可用时仍可检索原文。外部搜索默认关闭。
+仅在已获授权并确认额度后启用在线服务。在线建库、问答和模型评审可能将内部文本发送至配置的网关。在仓库根目录执行 `Copy-Item .env.example .env`（仅限还没有 `.env` 时），按上方「配置模型」填写。源码版的进程环境变量优先于文件。确认 `OFFLINE=false`，使用团队数据库运行以下命令。`-Sample` 和 `-Offline` 都会强制离线。外部搜索默认关闭。
+
+```powershell
+powershell -NoProfile -File .\Start-Demo.ps1
+```
 
 启动脚本仅监听本机地址。可同时设置 `DEMO_USER` 和 `DEMO_PASSWORD` 启用单机演示登录。请勿将口令、密钥、业务原文、数据库、内部物料链接、评测题或运行轨迹提交到 Git 或公开讨论区。
 
@@ -119,7 +158,7 @@ $out = "backend/data/eval/replay-$(Get-Date -Format yyyyMMdd-HHmmss).json"
 - [项目说明书](docs/项目说明书.md) · [评测分析报告](docs/eval/W4-评测分析报告.md)
 - 开发分支为 `feature/mvp`。变更通过 Pull Request 提交，禁止直接推送 `main`。目标为 `dev` 的非草稿 PR 会自动合并，需要评审时请先开草稿。
 
-[windows]: https://github.com/xingdayup/am-copilot/releases/download/team-20261219-13e5fe6/AM-Copilot-Windows-x64-13e5fe6.7z
-[release]: https://github.com/xingdayup/am-copilot/releases/tag/team-20261219-13e5fe6
-[data]: https://github.com/xingdayup/am-copilot/releases/download/team-20261219-13e5fe6/AM-Copilot-data-13e5fe6.7z
-[source]: https://github.com/xingdayup/am-copilot/archive/13e5fe64a827b94ded25da5b15259342561a7e82.zip
+[windows]: https://github.com/xingdayup/am-copilot/releases/download/team-v2.0.0/AM-Copilot-Windows-x64-v2.7z
+[release]: https://github.com/xingdayup/am-copilot/releases/tag/team-v2.0.0
+[data]: https://github.com/xingdayup/am-copilot/releases/download/team-v2.0.0/AM-Copilot-data-v2.7z
+[source]: https://github.com/xingdayup/am-copilot/archive/refs/tags/team-v2.0.0.zip
