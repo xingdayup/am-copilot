@@ -77,6 +77,9 @@ async def run_chat(req: ChatRequest) -> ChatResponse:
     conv.turns.append({
         "role": "user",
         "message": req.message,
+        "query": final_state["diagnosis"].get("query", req.message),
+        "intent": final_state["intent"],
+        "hard_filters": dict(final_state["diagnosis"].get("hard_filters") or {}),
         "answer": final_state["answer"],
         "clarify": final_state["intent"] == "vague",
     })
@@ -147,7 +150,15 @@ async def run_chat_stream(req: ChatRequest):
     state["trace"].append({"step": "generate", "detail": {"length": len(answer), "elapsed": elapsed, **audit}})
     _log_turn(state, elapsed)
 
-    conv.turns.append({"role": "user", "message": req.message, "answer": answer, "clarify": state["intent"] == "vague"})
+    conv.turns.append({
+        "role": "user",
+        "message": req.message,
+        "query": state["diagnosis"].get("query", req.message),
+        "intent": state["intent"],
+        "hard_filters": dict(state["diagnosis"].get("hard_filters") or {}),
+        "answer": answer,
+        "clarify": state["intent"] == "vague",
+    })
     conv.last_diagnosis = state["diagnosis"]
 
     yield "done", {

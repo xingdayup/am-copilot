@@ -5,6 +5,8 @@ from contextlib import asynccontextmanager
 from typing import List
 from urllib.request import HTTPRedirectHandler, HTTPSHandler, ProxyHandler, Request, build_opener, getproxies_environment
 
+import httpx
+
 from app.config import Gateway, get_settings
 
 
@@ -61,10 +63,43 @@ async def chat_completion(messages: List[dict], json_mode: bool = False, tempera
 
 
 async def chat_completion_stream(messages: List[dict], temperature: float = 0.3):
-    """Yield the complete answer as one delta; current UI buffers the validated answer anyway."""
-    answer = await chat_completion(messages, temperature=temperature)
-    if answer:
-        yield answer
+    """Stream chat completion deltas over a verified HTTPS SSE connection."""
+    gateway = get_settings().chat_gateway
+    if not gateway.enabled:
+        raise RuntimeError("model_offline")
+    payload = {"model": gateway.model, "messages": messages, "temperature": temperature, "stream": True}
+    proxy = getproxies_environment().get("https") or None
+    timeout = httpx.Timeout(connect=10.0, read=35.0, write=10.0, pool=10.0)
+    async with httpx.AsyncClient(
+        timeout=timeout,
+        follow_redirects=False,
+        proxy=proxy,
+        trust_env=bool(proxy),
+    ) as client:
+        async with client.stream(
+            "POST",
+            gateway.base_url + "/chat/completions",
+            headers={"Authorization": f"Bearer {gateway.api_key}", "Content-Type": "application/json"},
+            json=payload,
+        ) as response:
+            response.raise_for_status()
+            async for raw_line in response.aiter_lines():
+                line = raw_line.strip()
+                if not line or not line.startswith("data:"):
+                    continue
+                data_str = line[5:].strip()
+                if data_str == "[DONE]":
+                    break
+                try:
+                    chunk = json.loads(data_str)
+                except ValueError:
+                    continue
+                choices = chunk.get("choices") or []
+                if not choices:
+                    continue
+                delta = (choices[0].get("delta") or {}).get("content")
+                if delta:
+                    yield delta
 
 
 async def get_embedding(texts: List[str], timeout_seconds: float = 8.0) -> List[List[float]]:

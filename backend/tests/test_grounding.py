@@ -238,3 +238,41 @@ async def test_tip_allows_single_quotes_and_focus_tolerates_partial_chosen_refs(
     assert audit["focus_grounded"] is True
     assert audit["dropped_tips"] == 1
     assert "‘绘画体验’" in answer and "保证有效" not in answer
+
+
+@pytest.mark.asyncio
+async def test_chat_intent_streams_deltas_incrementally_and_falls_back_cleanly(monkeypatch):
+    class Online:
+        online = True
+
+    async def fake_stream(messages, temperature=0.3):
+        for chunk in ("你好，", "我是 ", "AM Copilot。"):
+            yield chunk
+
+    monkeypatch.setattr(generation, "get_settings", Online)
+    monkeypatch.setattr(generation, "chat_completion_stream", fake_stream)
+    audit = {}
+    chunks = [
+        delta async for delta in generation.generate_answer_stream(
+            _diagnosis("你好", "chat"), [], [], [], audit=audit
+        )
+    ]
+    assert chunks == ["你好，", "我是 ", "AM Copilot。"]
+    assert audit["mode"] == "model_chat"
+
+    async def broken_stream(messages, temperature=0.3):
+        raise TimeoutError("stream timeout")
+        yield ""
+
+    async def broken_chat(*args, **kwargs):
+        raise TimeoutError("chat timeout")
+
+    monkeypatch.setattr(generation, "chat_completion_stream", broken_stream)
+    monkeypatch.setattr(generation, "chat_completion", broken_chat)
+    fallback_audit = {}
+    fallback_text = "".join([
+        delta async for delta in generation.generate_answer_stream(
+            _diagnosis("你好", "chat"), [], [], [], audit=fallback_audit
+        )
+    ])
+    assert "AM Copilot" in fallback_text and fallback_audit["mode"] == "rules"

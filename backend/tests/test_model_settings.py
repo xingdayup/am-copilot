@@ -368,3 +368,57 @@ def test_portable_configure_reports_vector_mismatch(tmp_path, monkeypatch, capsy
     assert "Rebuild-Vectors.cmd" in out
     assert "vec-secret" not in out
     assert db_file.read_bytes() == before_bytes
+
+
+def test_chat_completion_stream_parses_sse_deltas(monkeypatch):
+    cfg = settings(
+        llm_base_url="https://chat.invalid/v1/",
+        llm_api_key="chat-secret",
+        llm_model="chat-v2",
+    )
+    monkeypatch.setattr(llm_client, "get_settings", lambda: cfg)
+    seen = {}
+
+    class FakeResponse:
+        def raise_for_status(self):
+            return None
+
+        async def aiter_lines(self):
+            for line in (
+                'data: {"choices":[{"delta":{"content":"你好"}}]}',
+                "",
+                'data: {"choices":[{"delta":{}}]}',
+                'data: {"choices":[{"delta":{"content":"世界"}}]}',
+                "data: [DONE]",
+            ):
+                yield line
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+    class FakeClient:
+        def __init__(self, **kwargs):
+            seen["client_kwargs"] = kwargs
+
+        def stream(self, method, url, headers=None, json=None):
+            seen.update(method=method, url=url, headers=headers, json=json)
+            return FakeResponse()
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+    monkeypatch.setattr(llm_client.httpx, "AsyncClient", FakeClient)
+
+    async def collect():
+        return [d async for d in llm_client.chat_completion_stream([{"role": "user", "content": "hi"}])]
+
+    assert asyncio.run(collect()) == ["你好", "世界"]
+    assert seen["url"] == "https://chat.invalid/v1/chat/completions"
+    assert seen["json"]["stream"] is True and seen["json"]["model"] == "chat-v2"
+    assert seen["headers"]["Authorization"] == "Bearer chat-secret"

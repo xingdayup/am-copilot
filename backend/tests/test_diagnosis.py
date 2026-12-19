@@ -49,3 +49,31 @@ def test_domain_free_chitchat_classified_by_model(monkeypatch):
     monkeypatch.setattr(diagnosis_module, "chat_completion", fake_chat)
     res = asyncio.run(diagnosis_module.diagnose("今天周末去哪玩比较好"))
     assert res["intent"] == "chat" and res["core_problems"] == []
+
+
+def test_structured_followup_rewrites_query_and_inherits_constraints(monkeypatch):
+    seen_payloads = []
+
+    async def fake_chat(messages, json_mode=False, temperature=0.3):
+        seen_payloads.append(json.loads(messages[-1]["content"]))
+        return json.dumps({
+            "intent": "advise",
+            "is_followup": True,
+            "standalone_query": "针对宝妈人群的钙片相关推广方案",
+            "core_problems": ["宝妈人群钙片推广方案"],
+            "strengths": [],
+            "hard_filters": {},
+        }, ensure_ascii=False)
+
+    monkeypatch.setattr(diagnosis_module, "chat_completion", fake_chat)
+    history = [{
+        "role": "user",
+        "message": "EM以下领导人怎么做钙片相关的方案",
+        "intent": "advise",
+        "hard_filters": {"rank": "营销经理以下"},
+    }]
+    res = asyncio.run(diagnosis_module.diagnose("针对宝妈人群呢？", history=history))
+    assert seen_payloads and seen_payloads[0]["recent_history"][0]["filters"] == {"rank": "营销经理以下"}
+    assert res["query"] == "针对宝妈人群的钙片相关推广方案"
+    assert res["hard_filters"]["rank"] == "营销经理以下"
+    assert res["intent"] == "advise"
