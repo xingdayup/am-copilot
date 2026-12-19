@@ -12,7 +12,7 @@ from scripts import judge
 
 def configure(monkeypatch, url="https://gateway.invalid/v1/"):
     monkeypatch.setattr(judge, "get_settings", lambda: SimpleNamespace(
-        online=True, deepseek_api_key="test-only", deepseek_base_url=url, llm_model="generator"))
+        online=True, chat_gateway=SimpleNamespace(api_key="test-only", base_url=url), llm_model="generator"))
 
 
 def test_https_request_preserves_contract(monkeypatch):
