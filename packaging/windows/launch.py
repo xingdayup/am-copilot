@@ -1,6 +1,8 @@
 """AM Copilot — Windows team launcher."""
+from datetime import datetime
 from pathlib import Path
 import argparse
+import asyncio
 import hashlib
 import json
 import os
@@ -18,6 +20,7 @@ def configure(force_offline=False):
     """Use only this installation's model settings, never ambient credentials."""
     from dotenv import dotenv_values
     from app.config import Settings, get_settings
+    from app.database import format_embedding_status, inspect_embedding_status
 
     local = ROOT / ".env"
     defaults = Settings.model_fields
@@ -47,6 +50,45 @@ def configure(force_offline=False):
         if not gateway.offline and not gateway.enabled and (gateway.base_url or gateway.api_key):
             state += " (check URL, key and model)"
         print(label + ": " + state, flush=True)
+    if DB.is_file():
+        with sqlite3.connect(DB.resolve().as_uri() + "?mode=ro", uri=True) as conn:
+            vec_info = inspect_embedding_status(conn, cfg.embedding_gateway)
+        print("Vectors: " + format_embedding_status(vec_info, rebuild_hint="Rebuild-Vectors.cmd"), flush=True)
+
+
+def reindex_vectors():
+    """Rebuild all segment vectors in place using the configured embedding gateway, with SQLite backup."""
+    from app.config import get_settings
+    from app.database import format_embedding_status, inspect_embedding_status
+    from app.ingestion import rebuild_embeddings
+
+    cfg = get_settings()
+    if not cfg.embedding_gateway.enabled:
+        raise SystemExit(
+            "Embedding gateway is not configured or offline. "
+            "Run Configure.cmd to set OFFLINE=false and EMBEDDING_* first."
+        )
+    if not DB.is_file():
+        raise SystemExit("Missing database: " + str(DB))
+    backup = DB.with_name(DB.stem + datetime.now().strftime(".%Y%m%d-%H%M%S.backup.sqlite3"))
+    with sqlite3.connect(DB) as src, sqlite3.connect(backup) as dest:
+        src.backup(dest)
+    print("Backup created: " + backup.name, flush=True)
+
+    def _progress(batch_idx, total_batches, done, total):
+        print(f"[{batch_idx}/{total_batches}] embedded {done}/{total} segments", flush=True)
+
+    result = asyncio.run(rebuild_embeddings(on_progress=_progress))
+    with sqlite3.connect(DB) as conn:
+        if conn.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
+            raise SystemExit("SQLite integrity check failed after vector rebuild.")
+        info = inspect_embedding_status(conn, cfg.embedding_gateway)
+    print("Vectors: " + format_embedding_status(info, rebuild_hint="Rebuild-Vectors.cmd"), flush=True)
+    print(
+        f"Done: reindexed {result['segments']}/{result['total_segments']} segments "
+        f"with {result['model']} (dim {result['dim']}).",
+        flush=True,
+    )
 
 
 def check(verify):
@@ -76,6 +118,7 @@ def main():
     parser.add_argument("--verify", action="store_true")
     parser.add_argument("--offline", action="store_true")
     parser.add_argument("--check-config", action="store_true")
+    parser.add_argument("--reindex-embeddings", action="store_true")
     parser.add_argument("--no-browser", action="store_true")
     parser.add_argument("--port", type=int)
     args = parser.parse_args()
@@ -84,6 +127,9 @@ def main():
         return
     configure(args.offline)
     if args.check_config:
+        return
+    if args.reindex_embeddings:
+        reindex_vectors()
         return
     import uvicorn
     from fastapi.staticfiles import StaticFiles

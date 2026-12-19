@@ -48,7 +48,7 @@ DEMO_PASSWORD=
 
 1. 双击 **`Configure.cmd`**。首次使用会从 [`.env.example`](.env.example) 创建同目录的 `.env`，以后只打开已有文件。请在本机编辑，勿分享含密钥的文件。
 2. 填写要启用的那一组，保存并关闭记事本。仅需对话模型时，向量配置全部留空。
-3. 双击 **`Check-Config.cmd`**。分别查看 `Chat` 和 `Embedding` 的状态。`configured` 表示本地配置齐全，`offline` 表示该服务未启用。检查过程不会请求网关，不能验证密钥、余额或模型权限。
+3. 双击 **`Check-Config.cmd`**。分别查看 `Chat`、`Embedding` 和 `Vectors` 的状态。`configured` 表示本地配置齐全，`offline` 表示该服务未启用。如果 `Vectors` 提示 `mismatch`（当前向量模型与库内记录不一致）或 `model unrecorded`（旧库未记录模型），系统会自动暂停向量检索并安全退回关键词与主题检索，避免混用不同向量空间；此时先停止服务，双击 **`Rebuild-Vectors.cmd`** 即可自动备份并用新模型一键重算全库向量（约十余秒）。检查过程不会请求网关，不能验证密钥、余额或模型权限。
 4. 在旧启动窗口按 `Ctrl+C` 停止服务，重新双击 **`Start.cmd`**。临时强制离线可在 PowerShell 中运行 `.\Start.cmd --offline`，或在 `.env` 中设置 `OFFLINE=true` 后重启。
 
 下面是两家不同网关的示例。请替换为实际的 HTTPS 基础地址、密钥和模型名称。
@@ -72,7 +72,7 @@ EMBEDDING_MODEL=your-embedding-model
 
 - 网关需支持 Bearer 鉴权。程序自动追加 `/chat/completions` 或 `/embeddings`，基础地址中无需重复填写。对话模型需支持 JSON 输出。
 - 即使用同一个网关，也请分别填写两组。旧版源码的 `DEEPSEEK_BASE_URL` 和 `DEEPSEEK_API_KEY` 仍可成对共用。一旦填写任一新版地址或密钥，两个服务都停止使用旧凭据。
-- **已有数据请沿用建库时的向量模型。** 不同模型即使维度相同也可能无法比较。无法确认时，建议只配对话模型。修改配置不会自动重建已有向量。
+- **更换向量模型需先重算向量。** 不同模型即使维度相同也无法比较；系统会在数据库记录建库向量模型，检测到不一致或旧库未记录时自动暂停向量召回并拒绝混写。更换模型后，Windows 版停止服务并双击 **`Rebuild-Vectors.cmd`**，源码版运行 `& $py backend/scripts/prepare_data.py --reindex-embeddings` 即可自动备份并重算。无需语义检索时，也可只配对话模型、将向量配置留空。
 - Windows 包从解压目录的 `.env` 读取模型与登录配置，外部搜索始终关闭。请勿将 `.env`、解压口令或内部资料放入版本库。
 
 ## 试一次业务辅导
@@ -140,6 +140,7 @@ $py = '.\.venv\Scripts\python.exe'
 
 - **新建库**　将 `case.csv`、`other.xlsx` 和 `黑话大表.xlsx` 放入已被 Git 忽略的 `backend/data/`，运行 `& $py backend/scripts/build_index.py`。已有案例时脚本会拒绝重建。离线建库跳过模型经验抽取和向量生成，结果会与团队快照不同。
 - **迁移旧库**　停止写入后运行 `& $py backend/scripts/prepare_data.py`，脚本会先创建带时间戳的备份。若只迁移副本，使用 `--copy` 指定尚不存在的目标文件。
+- **更换向量模型重算向量**　确认 `OFFLINE=false` 且已配置 `EMBEDDING_*`，停止写入后运行 `& $py backend/scripts/prepare_data.py --reindex-embeddings`（可加 `--copy <目标文件>` 在副本上重算）。脚本会先自动备份 SQLite，再批量重算全部片段向量并更新模型元信息；中途失败不会修改原库。
 
 恢复时先停止服务，另存当前库，再将选定的备份复制为 `backend/data/am_copilot.sqlite3`。重启后检查首页统计。
 

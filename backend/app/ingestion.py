@@ -10,10 +10,11 @@ import pandas as pd
 import numpy as np
 
 from app.config import get_settings
-from app.database import get_conn, init_db
+from app.database import get_conn, get_index_meta, init_db, inspect_embedding_status, set_embedding_meta
 from app.llm_client import chat_completion, get_embedding
 from app.normalize import normalize_leader_field
 from app.retrieval.bm25 import BM25Index
+from app.retrieval.index import reset_hybrid_index_cache
 from app.segmentation import classify_doc_type, split_case
 
 
@@ -173,33 +174,111 @@ def save_experiences(results: list):
         conn.commit()
 
 
-async def build_embeddings(segment_ids: list):
+async def build_embeddings(segment_ids: list, model: str | None = None):
+    if not segment_ids:
+        return
+    resolved_model = (model if model is not None else get_settings().embedding_gateway.model).strip()
     with get_conn() as conn:
         rows = conn.execute(
             "SELECT id, text FROM segments WHERE id IN (%s)" % ",".join("?" * len(segment_ids)),
             segment_ids
         ).fetchall()
     texts = [r["text"] for r in rows]
-    batch_size = 32
+    batch_size = 10
     all_embeddings = []
     for i in range(0, len(texts), batch_size):
         all_embeddings.extend(await get_embedding(texts[i:i+batch_size]))
-    save_embeddings([r["id"] for r in rows], all_embeddings)
+    save_embeddings([r["id"] for r in rows], all_embeddings, model=resolved_model)
 
 
-def save_embeddings(ids, vectors):
-    """A different vector size would make the entire in-memory index unreadable."""
+def save_embeddings(ids, vectors, model: str | None = None, replace_all: bool = False):
+    """Persist segment embeddings while preventing mixed dimensions or models."""
     if not ids:
         return
+    if len(ids) != len(vectors):
+        raise ValueError("Embedding count does not match segment count")
+    size = len(vectors[0]) if vectors and isinstance(vectors[0], (list, tuple)) else 0
+    if not size or any(not isinstance(v, (list, tuple)) or len(v) != size for v in vectors):
+        raise ValueError("Embedding dimensions do not match the archive")
+
+    normalized_model = (model or "").strip() if model is not None else ""
     with get_conn() as conn:
         conn.execute("BEGIN IMMEDIATE")
-        existing = conn.execute("SELECT embedding FROM segments WHERE embedding IS NOT NULL LIMIT 1").fetchone()
-        size = len(json.loads(existing["embedding"])) if existing else len(vectors[0])
-        if not size or len(ids) != len(vectors) or any(len(v) != size for v in vectors):
-            raise ValueError("Embedding dimensions do not match the archive")
-        conn.executemany("UPDATE segments SET embedding=? WHERE id=?",
-                         [(json.dumps(vector), sid) for sid, vector in zip(ids, vectors)])
+        if replace_all:
+            conn.execute("UPDATE segments SET embedding=NULL")
+        else:
+            existing = conn.execute(
+                "SELECT embedding FROM segments WHERE embedding IS NOT NULL AND embedding != '' LIMIT 1"
+            ).fetchone()
+            if existing:
+                existing_size = len(json.loads(existing["embedding"]))
+                if size != existing_size:
+                    raise ValueError("Embedding dimensions do not match the archive")
+                if normalized_model:
+                    stored_model = get_index_meta(conn).get("embedding_model", "").strip()
+                    if not stored_model:
+                        raise ValueError("Archive embedding model is unrecorded; rebuild embeddings first")
+                    if stored_model != normalized_model:
+                        raise ValueError(
+                            f"Embedding model does not match the archive ({stored_model} != {normalized_model})"
+                        )
+        conn.executemany(
+            "UPDATE segments SET embedding=? WHERE id=?",
+            [(json.dumps(list(vector)), sid) for sid, vector in zip(ids, vectors)],
+        )
+        if normalized_model:
+            set_embedding_meta(conn, normalized_model, size)
         conn.commit()
+    reset_hybrid_index_cache()
+
+
+async def rebuild_embeddings(batch_size: int = 10, on_progress=None) -> dict:
+    """Recompute all segment embeddings with the active embedding gateway in one atomic swap."""
+    gateway = get_settings().embedding_gateway
+    if not gateway.enabled:
+        raise RuntimeError("Embedding gateway is not configured or offline")
+    if batch_size < 1:
+        raise ValueError("batch_size must be at least 1")
+
+    with get_conn() as conn:
+        rows = conn.execute("SELECT id, text FROM segments ORDER BY id").fetchall()
+    valid_rows = [(r["id"], r["text"]) for r in rows if (r["text"] or "").strip()]
+    if not valid_rows:
+        return {
+            "model": gateway.model,
+            "dim": 0,
+            "segments": 0,
+            "total_segments": len(rows),
+        }
+
+    total_batches = (len(valid_rows) + batch_size - 1) // batch_size
+    all_embeddings = []
+    expected_dim = 0
+    for batch_idx, start in enumerate(range(0, len(valid_rows), batch_size), start=1):
+        batch = valid_rows[start:start + batch_size]
+        vectors = await get_embedding([text for _, text in batch], timeout_seconds=30.0)
+        if len(vectors) != len(batch):
+            raise ValueError("Embedding response count does not match batch size")
+        if not expected_dim:
+            expected_dim = len(vectors[0])
+        if not expected_dim or any(len(v) != expected_dim for v in vectors):
+            raise ValueError("Embedding gateway returned inconsistent vector dimensions")
+        all_embeddings.extend(vectors)
+        if on_progress:
+            on_progress(batch_idx, total_batches, len(all_embeddings), len(valid_rows))
+
+    save_embeddings(
+        [sid for sid, _ in valid_rows],
+        all_embeddings,
+        model=gateway.model,
+        replace_all=True,
+    )
+    return {
+        "model": gateway.model,
+        "dim": expected_dim,
+        "segments": len(valid_rows),
+        "total_segments": len(rows),
+    }
 
 
 def build_bm25_index(segment_ids: list, out_path: Path):
@@ -297,12 +376,17 @@ async def add_case_from_text(raw_text: str) -> dict:
         card_count = conn.execute("SELECT COUNT(*) FROM experiences WHERE case_id=?", (case_id,)).fetchone()[0]
         conn.commit()
 
-    # Embedding (best effort)
-    try:
-        emb = await get_embedding([text])
-        save_embeddings([segment_id], emb)
-    except Exception:
-        pass
+    # Embedding (best effort; skip network call when archive vectors use a different/unknown model)
+    gateway = get_settings().embedding_gateway
+    if gateway.enabled:
+        with get_conn() as conn:
+            vec_status = inspect_embedding_status(conn, gateway)["status"]
+        if vec_status in ("matched", "empty"):
+            try:
+                emb = await get_embedding([text])
+                save_embeddings([segment_id], emb, model=gateway.model)
+            except Exception:
+                pass
 
     return {
         "case_id": case_id,
