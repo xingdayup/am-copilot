@@ -151,7 +151,7 @@ def _materials(items, boundary, audit):
     return lines + ["## 使用与时效边界", boundary]
 
 
-def _safe_plan_text(text, leaders, *, allow_quotes=False, min_len=6, max_len=140):
+def _safe_plan_text(text, leaders, *, allow_quotes=False, min_len=6, max_len=160):
     if not isinstance(text, str):
         return ""
     cleaned = re.sub(r"\s+", " ", text).strip()
@@ -159,9 +159,10 @@ def _safe_plan_text(text, leaders, *, allow_quotes=False, min_len=6, max_len=140
         return ""
     if any(name and name in cleaned for name in leaders):
         return ""
-    bad = (r'[\d\[\]【】%#\n<>]|CASE|https?|导致|证明|实现了|提升了|数据显示|显著|案例中|原文'
-           if allow_quotes else
-           r'[\d“”"‘’「」《》\[\]【】%#\n<>]|CASE|https?|导致|证明|实现了|提升了|数据显示|显著|案例中|原文')
+    bad = (
+        r'[\[\]【】%％#\n<>]|CASE|https?|\d+\s*(?:[%％万千百亿倍元人名家])|'
+        r'导致|证明|实现了|提升了|数据显示|显著|案例中|原文'
+    )
     if re.search(bad, cleaned, re.I):
         return ""
     return cleaned
@@ -381,8 +382,8 @@ async def generate_answer(diagnosis, experiences, materials, case_meta=None, use
         guide = guide_for(query, bodies)
         custom_discussion = _model_discussion(plan, leaders, guide, query, user_message or query)
         plan_summary = ""
-        if not focus and custom_discussion:
-            cand = _safe_plan_text(plan.get("plan_summary"), leaders, min_len=10, max_len=120)
+        if not focus and audit.get("mode") == "model_selection":
+            cand = _safe_plan_text(plan.get("plan_summary"), leaders, min_len=10, max_len=140)
             q_terms = _content_bigrams(query)
             if cand and (not q_terms or bool(q_terms & _content_bigrams(cand))):
                 plan_summary = cand
