@@ -1,5 +1,34 @@
 const API_BASE = import.meta.env.VITE_API_BASE || "/api";
 
+export const AUTH_REQUIRED = "am:auth-required";
+let requests = new AbortController();
+
+export function abortBusinessRequests() {
+  requests.abort();
+  requests = new AbortController();
+}
+
+async function businessRequest(url, options) {
+  const { signal } = requests;
+  const res = await fetch(url, { ...options, signal });
+  if (!signal.aborted && (res.status === 401 || res.status === 503)) {
+    window.dispatchEvent(new Event(AUTH_REQUIRED));
+  }
+  return res;
+}
+
+export async function authRequest(action, credentials) {
+  const options = action === "status" ? {} : {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(credentials || {}),
+  };
+  const res = await fetch(API_BASE + "/auth/" + action, { ...options, cache: "no-store" });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.detail || "登录服务暂时不可用");
+  return data;
+}
+
 async function parseJsonOrThrow(res, fallbackPrefix) {
   if (!res.ok) {
     let detail = `HTTP ${res.status}`;
@@ -15,12 +44,12 @@ async function parseJsonOrThrow(res, fallbackPrefix) {
 }
 
 export async function fetchStats() {
-  const res = await fetch(`${API_BASE}/stats`);
+  const res = await businessRequest(`${API_BASE}/stats`);
   return parseJsonOrThrow(res, "获取统计失败");
 }
 
 export async function fetchTopics() {
-  return parseJsonOrThrow(await fetch(`${API_BASE}/topics`), "主题加载失败");
+  return parseJsonOrThrow(await businessRequest(`${API_BASE}/topics`), "主题加载失败");
 }
 
 export async function fetchCases(params = {}) {
@@ -30,12 +59,12 @@ export async function fetchCases(params = {}) {
       sp.set(k, String(v));
     }
   });
-  const res = await fetch(`${API_BASE}/cases?${sp.toString()}`);
+  const res = await businessRequest(`${API_BASE}/cases?${sp.toString()}`);
   return parseJsonOrThrow(res, "获取案例列表失败");
 }
 
 export async function fetchCaseDetail(caseId) {
-  const res = await fetch(`${API_BASE}/cases/${encodeURIComponent(caseId)}`);
+  const res = await businessRequest(`${API_BASE}/cases/${encodeURIComponent(caseId)}`);
   return parseJsonOrThrow(res, "读取案例原档失败");
 }
 
@@ -46,12 +75,12 @@ export async function fetchMaterials(params = {}) {
       sp.set(k, String(v));
     }
   });
-  const res = await fetch(`${API_BASE}/materials?${sp.toString()}`);
+  const res = await businessRequest(`${API_BASE}/materials?${sp.toString()}`);
   return parseJsonOrThrow(res, "检索物料库失败");
 }
 
 export async function sendChat(message, conversationId) {
-  const res = await fetch(`${API_BASE}/chat`, {
+  const res = await businessRequest(`${API_BASE}/chat`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ message, conversation_id: conversationId }),
@@ -60,7 +89,7 @@ export async function sendChat(message, conversationId) {
 }
 
 export async function sendChatStream(message, conversationId, handlers) {
-  const res = await fetch(`${API_BASE}/chat/stream`, {
+  const res = await businessRequest(`${API_BASE}/chat/stream`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ message, conversation_id: conversationId }),
@@ -110,7 +139,7 @@ export async function sendChatStream(message, conversationId, handlers) {
 }
 
 export async function previewCase(rawText) {
-  const res = await fetch(API_BASE + "/preview_case", {
+  const res = await businessRequest(API_BASE + "/preview_case", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ raw_text: rawText }),
@@ -119,7 +148,7 @@ export async function previewCase(rawText) {
 }
 
 export async function addCase(rawText) {
-  const res = await fetch(`${API_BASE}/add_case`, {
+  const res = await businessRequest(`${API_BASE}/add_case`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ raw_text: rawText }),

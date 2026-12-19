@@ -1,0 +1,99 @@
+.login-page {
+  height: 100dvh;
+  overflow: auto;
+  display: flex;
+  background: white;
+  color: #151817;
+  padding: 40px 24px;
+  color-scheme: light;
+}
+.login-panel {
+  width: min(368px, 100%);
+  margin: auto;
+  text-align: center;
+}
+.login-panel h1, .login-panel footer, .account-actions, .account-name {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.login-panel h1 {
+  font: 700 29px/1.2 "Segoe UI", sans-serif;
+  letter-spacing: -0.8px;
+  gap: 14px;
+}
+.login-subtitle {
+  font-size: 16px;
+  color: #626865;
+  margin: 12px 0 40px;
+  letter-spacing: 0.07em;
+}
+.login-form { text-align: left; }
+.login-form label {
+  display: block;
+  font-weight: 600;
+  font-size: 14px;
+  margin-bottom: 8px;
+}
+.login-form input, .login-submit {
+  width: 100%;
+  height: 48px;
+  font-size: 16px;
+  border-radius: 6px;
+}
+.login-form input {
+  padding: 0 14px;
+  border: 1px solid #c7cdca;
+  background: white;
+}
+.login-form input::placeholder { color: #898f8c; font-size: 14px; }
+.login-form input:focus { outline: 2px solid #11513e22; border-color: #11513e; }
+.login-form > input { margin-bottom: 22px; }
+.login-password { position: relative; }
+.login-password input { padding-right: 48px; }
+.login-password button {
+  display: grid;
+  place-items: center;
+  position: absolute;
+  inset: 2px 2px 2px auto;
+  width: 44px;
+  color: #626865;
+}
+.login-password svg { width: 19px; stroke-width: 1.7; }
+.login-feedback { min-height: 34px; padding: 6px 0; color: #a83428; font-size: 13px; }
+.login-submit {
+  color: white;
+  background: #11513e;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-align: center;
+}
+.login-submit:hover { background: #083c2d; }
+.login-submit:disabled { opacity: 0.72; }
+.login-panel [role="alert"] p { margin-bottom: 20px; overflow-wrap: anywhere; }
+.login-panel footer { color: #747b77; font-size: 13px; gap: 6px; margin-top: 28px; }
+.account-actions {
+  border-left: 1px solid var(--line);
+  margin-left: 16px;
+  padding-left: 16px;
+  gap: 12px;
+  color: var(--ink-3);
+}
+.account-name { gap: 6px; color: var(--ink); }
+.account-name span { max-width: 9em; overflow: hidden; text-overflow: ellipsis; }
+.account-actions button { min-height: 32px; }
+@media (max-width: 1200px) {
+  .account-name span { max-width: 6em; }
+  .account-actions button span { display: none; }
+}
+@media (max-width: 930px) {
+  .account-actions { margin-left: 8px; padding-left: 8px; gap: 6px; }
+  .account-name svg { display: none; }
+  .account-name span { max-width: 4em; }
+}
+@media (max-width: 520px) {
+  .account-actions button { padding: 0 4px; }
+}
+@media (max-width: 435px) {
+  .mast:has(.account-actions) .brand span { display: none; }
+}

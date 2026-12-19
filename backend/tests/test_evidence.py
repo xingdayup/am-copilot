@@ -312,7 +312,7 @@ def test_preview_read_only_and_login(data, monkeypatch):
     sample = "跑步社群的活动复盘\n姓名：黎雨\nPF25职级：营销经理（EM）\n属地：新城群\n每周五组织大家分享本周的进度和收获，下周再一起讨论新的活动方案。"
     with TestClient(app) as client:
         assert client.get("/api/stats").status_code == 401
-        client.auth = ("demo", "test_only")
+        assert client.post("/api/auth/login", json={"username": "demo", "password": "test_only"}).status_code == 200
         n = client.get("/api/stats").json()["cases"]
         info = client.post("/api/preview_case", json={"raw_text":sample}).json()
         assert (info["leader"], info["rank_idx"], info["city"]) == ("黎雨", 8, "新城")
