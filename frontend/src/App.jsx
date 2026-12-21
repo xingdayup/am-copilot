@@ -310,8 +310,15 @@ export default function App({ username, onLogout }) {
     setDossierOpen(true);
   }
 
+  const isHome = activeView === "briefing" && (activeSession?.messages || []).length === 0;
+
+  useEffect(() => {
+    document.body.classList.toggle("brand-pattern", isHome);
+    return () => document.body.classList.remove("brand-pattern");
+  }, [isHome]);
+
   return (
-    <div className="flex flex-col h-dvh w-full overflow-hidden" style={{ background: "var(--bg)" }}>
+    <div className="app-shell">
       <Masthead
         username={username}
         onLogout={onLogout}
@@ -328,9 +335,10 @@ export default function App({ username, onLogout }) {
         theme={theme}
         onToggleTheme={() => setTheme((t) => (t === "dark" ? "light" : "dark"))}
         streaming={streaming}
+        isHome={isHome}
       />
 
-      <main className="flex-1 min-h-0 overflow-hidden">
+      <main className="app-main">
         {activeView === "briefing" && (
           <BriefingDesk
             key={activeSession.id}
@@ -365,6 +373,7 @@ export default function App({ username, onLogout }) {
             onAskAboutCase={(q) => {
               handleSend(q);
             }}
+            onOpenAddCase={() => setDrawerOpen(true)}
           />
         )}
 

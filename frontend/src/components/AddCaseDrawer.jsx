@@ -7,7 +7,7 @@ const MIN_CHARS = 50;
 
 export default function AddCaseDrawer({ open, onClose, onSubmit, onSearchNewCase }) {
   const [text, setText] = useState("");
-  const [status, setStatus] = useState("idle"); // idle | parsing | done | error
+  const [status, setStatus] = useState("idle"); // idle | parsing | review | done | error
   const [errorMsg, setErrorMsg] = useState("");
   const [result, setResult] = useState(null);
   const [profile, setProfile] = useState(null);
@@ -57,7 +57,7 @@ export default function AddCaseDrawer({ open, onClose, onSubmit, onSearchNewCase
     <div
       className="fixed inset-0 z-50 flex justify-end animate-fade-in"
       style={{
-        background: "oklch(0.14 0.01 240 / 0.36)",
+        background: "rgba(24, 38, 62, 0.32)",
         backdropFilter: "blur(2px)",
       }}
       onClick={() => {
@@ -69,20 +69,20 @@ export default function AddCaseDrawer({ open, onClose, onSubmit, onSearchNewCase
         aria-modal="true"
         aria-label="录入新案例"
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-[540px] h-full flex flex-col animate-drawer-in"
+        className="w-full max-w-[560px] h-full flex flex-col animate-drawer-in"
         style={{
           background: "var(--surface)",
-          borderLeft: "1px solid var(--line-strong)",
+          borderLeft: "1px solid var(--line)",
           boxShadow: "var(--shadow-drawer)",
         }}
       >
         <div
-          className="h-14 shrink-0 px-6 flex items-center justify-between"
+          className="h-16 shrink-0 px-6 flex items-center justify-between"
           style={{ borderBottom: "1px solid var(--line)" }}
         >
           <div className="flex items-center gap-2.5">
-            <FilePlus2 size={16} style={{ color: "var(--accent)" }} />
-            <h2 className="font-serif-display text-[16px] font-bold" style={{ color: "var(--ink)" }}>
+            <FilePlus2 size={18} style={{ color: "var(--accent)" }} />
+            <h2 className="font-serif-display text-[19px] font-bold" style={{ color: "var(--ink)" }}>
               录入一线新案例
             </h2>
           </div>
@@ -92,23 +92,26 @@ export default function AddCaseDrawer({ open, onClose, onSubmit, onSearchNewCase
             disabled={status === "parsing"}
             onClick={onClose}
             aria-label="关闭"
-            className="pressable w-8 h-8 rounded-[4px] grid place-items-center disabled:opacity-40"
-            style={{ color: "var(--ink-3)" }}
+            className="topbar-icon"
           >
-            <X size={16} />
+            <X size={17} />
           </button>
         </div>
 
         <div className="flex-1 min-h-0 overflow-y-auto p-6 space-y-5">
           <p className="text-[13.5px] leading-relaxed" style={{ color: "var(--ink-2)" }}>
-            粘贴访谈记录、AM 复盘稿或 ABO 经验文字。预览时只在本地解析。确认后写入案例并更新索引，在线模式会请求模型服务。
+            粘贴访谈记录、AM 复盘稿或 ABO 经验文字。预览时仅在本地解析；确认后写入案例库并更新检索索引。
           </p>
 
           {status !== "done" ? (
             <>
               <div>
                 <div className="flex items-center justify-between mb-2">
-                  <label htmlFor="case-raw-input" className="text-[12.5px] font-semibold" style={{ color: "var(--ink)" }}>
+                  <label
+                    htmlFor="case-raw-input"
+                    className="text-[13.5px] font-semibold"
+                    style={{ color: "var(--ink)" }}
+                  >
                     案例原文
                   </label>
                   <button
@@ -119,13 +122,14 @@ export default function AddCaseDrawer({ open, onClose, onSubmit, onSearchNewCase
                       setErrorMsg("");
                       setStatus("idle");
                     }}
-                    className="pressable inline-flex items-center gap-1.5 text-[12px] font-medium px-2.5 py-1 rounded-[3px] disabled:opacity-40"
+                    className="pressable inline-flex items-center gap-1.5 text-[12.5px] font-medium px-3 py-1 rounded-full disabled:opacity-40"
                     style={{
                       background: "var(--accent-soft)",
-                      color: "var(--accent)",
+                      color: "var(--accent-hover)",
+                      border: "1px solid var(--accent-line)",
                     }}
                   >
-                    <Wand2 size={12.5} />
+                    <Wand2 size={13} />
                     <span>填入示例复盘稿</span>
                   </button>
                 </div>
@@ -138,8 +142,8 @@ export default function AddCaseDrawer({ open, onClose, onSubmit, onSearchNewCase
                     setStatus("idle");
                   }}
                   disabled={status === "parsing"}
-                  placeholder="建议首行写标题，包含领导人姓名、核心业务痛点与具体赋能动作（≥ 50 字）..."
-                  className="w-full h-64 rounded-[4px] p-3.5 text-[13.5px] leading-relaxed resize-none outline-none"
+                  placeholder="建议首行写标题，包含领导人姓名、核心业务痛点与具体赋能动作（≥ 50 字）…"
+                  className="w-full h-64 rounded-2xl p-4 text-[14px] leading-relaxed resize-none outline-none transition-shadow"
                   style={{
                     background: "var(--bg)",
                     border: "1px solid var(--line-strong)",
@@ -148,17 +152,20 @@ export default function AddCaseDrawer({ open, onClose, onSubmit, onSearchNewCase
                 />
 
                 <div className="mt-2.5 flex items-center justify-between gap-3">
-                  <div className="flex-1 h-[3px] overflow-hidden" style={{ background: "var(--line)" }}>
+                  <div
+                    className="flex-1 h-1 rounded-full overflow-hidden"
+                    style={{ background: "var(--line)" }}
+                  >
                     <div
-                      className="h-full transition-all duration-200"
+                      className="h-full rounded-full transition-all duration-200"
                       style={{
                         width: `${readyPct}%`,
-                        background: isReady ? "var(--ok)" : "var(--brass)",
+                        background: isReady ? "var(--ok)" : "var(--accent)",
                       }}
                     />
                   </div>
                   <span
-                    className="font-mono text-[11.5px] shrink-0"
+                    className="font-mono text-[12px] shrink-0"
                     style={{ color: isReady ? "var(--ok)" : "var(--ink-3)" }}
                   >
                     {trimmedLen} 字 {isReady ? "· 已达标" : `/ 需 ≥ ${MIN_CHARS} 字`}
@@ -166,20 +173,48 @@ export default function AddCaseDrawer({ open, onClose, onSubmit, onSearchNewCase
                 </div>
               </div>
 
-              {status === "review" && (
-                <section className="rounded p-4 space-y-2 text-sm" style={{background:"var(--bg-band)"}}>
-                  <h3 className="font-semibold">确认入库信息</h3>
-                  <p>{profile.title || "未识别标题"}</p>
-                  <p>{[profile.leader || "未署名", profile.city || "属地未注明",
-                    profile.city_tier || "城市级别未注明", profile.rank_current || "职级未注明"].join(" · ")}</p>
-                  <p className="text-xs leading-5">请核对原文和授权范围。修改原文后需重新预览。建议在前 200 字单独列出姓名、属地、城市级别和 PF 年度职级。</p>
+              {status === "review" && profile && (
+                <section
+                  className="rounded-2xl p-4 space-y-2 text-[13.5px]"
+                  style={{
+                    background: "var(--accent-soft)",
+                    border: "1px solid var(--accent-line)",
+                  }}
+                >
+                  <h3 className="font-bold" style={{ color: "var(--accent-hover)" }}>
+                    确认入库信息
+                  </h3>
+                  <p className="font-semibold" style={{ color: "var(--ink)" }}>
+                    {profile.title || "未识别标题"}
+                  </p>
+                  <p style={{ color: "var(--ink-2)" }}>
+                    {[
+                      profile.leader || "未署名",
+                      profile.city || "属地未注明",
+                      profile.city_tier || "城市级别未注明",
+                      profile.rank_current || "职级未注明",
+                    ].join(" · ")}
+                  </p>
+                  <p className="text-[12px] leading-5" style={{ color: "var(--ink-3)" }}>
+                    请核对原文和授权范围。修改原文后需重新预览。建议在前 200 字单独列出姓名、属地、城市级别和 PF 年度职级。
+                  </p>
                 </section>
               )}
-              {status === "parsing" && <p role="status">正在处理，请等待结果…</p>}
+
+              {status === "parsing" && (
+                <p role="status" className="flex items-center gap-2 text-[13.5px]" style={{ color: "var(--accent)" }}>
+                  <span className="am-spinner" aria-hidden="true">
+                    <i />
+                    <i />
+                    <i />
+                  </span>
+                  <span>正在处理，请等待结果…</span>
+                </p>
+              )}
 
               {status === "error" && (
                 <div
-                  className="rounded-[4px] p-3.5 text-[13px] flex items-start gap-2.5"
+                  className="rounded-xl p-3.5 text-[13px] flex items-start gap-2.5"
                   style={{
                     background: "var(--danger-soft)",
                     border: "1px solid var(--danger)",
@@ -193,26 +228,26 @@ export default function AddCaseDrawer({ open, onClose, onSubmit, onSearchNewCase
             </>
           ) : (
             <div
-              className="rounded-[4px] p-5 space-y-4 animate-fade-up"
+              className="rounded-2xl p-5 space-y-4 animate-fade-up"
               style={{
-                background: "var(--ok-soft)",
+                background: "var(--accent-soft)",
                 border: "1px solid var(--accent-line)",
               }}
             >
               <div className="flex items-center gap-2.5">
-                <CheckCircle2 size={18} style={{ color: "var(--ok)" }} />
+                <CheckCircle2 size={20} style={{ color: "var(--ok)" }} />
                 <div>
-                  <div className="text-[14.5px] font-semibold" style={{ color: "var(--ink)" }}>
+                  <div className="text-[15px] font-bold" style={{ color: "var(--ink)" }}>
                     案例已完成入库与索引更新
                   </div>
-                  <div className="text-[12px]" style={{ color: "var(--ink-2)" }}>
-                    现已可在赋能工作台与案例档案中即时检索
+                  <div className="text-[12.5px]" style={{ color: "var(--ink-2)" }}>
+                    现已可在赋能工作台与案例库中即时检索
                   </div>
                 </div>
               </div>
 
               <div
-                className="rounded-[4px] p-4 space-y-2 text-[13px]"
+                className="rounded-xl p-4 space-y-2 text-[13px]"
                 style={{ background: "var(--surface)", border: "1px solid var(--line)" }}
               >
                 <div className="flex justify-between">
@@ -251,13 +286,9 @@ export default function AddCaseDrawer({ open, onClose, onSubmit, onSearchNewCase
                   handleReset();
                   onClose();
                 }}
-                className="pressable w-full h-9 rounded-[4px] text-[13px] font-semibold inline-flex items-center justify-center gap-2"
-                style={{
-                  background: "var(--accent)",
-                  color: "var(--surface)",
-                }}
+                className="am-btn-primary w-full"
               >
-                <Search size={14} />
+                <Search size={14.5} />
                 <span>立即在赋能工作台检索此案例</span>
               </button>
             </div>
@@ -273,16 +304,7 @@ export default function AddCaseDrawer({ open, onClose, onSubmit, onSearchNewCase
         >
           {status === "done" ? (
             <>
-              <button
-                type="button"
-                onClick={handleReset}
-                className="pressable h-9 px-4 rounded-[4px] text-[13px] font-medium"
-                style={{
-                  background: "var(--surface)",
-                  border: "1px solid var(--line-strong)",
-                  color: "var(--ink)",
-                }}
-              >
+              <button type="button" onClick={handleReset} className="am-btn-ghost">
                 继续录入下一篇
               </button>
               <button
@@ -291,8 +313,7 @@ export default function AddCaseDrawer({ open, onClose, onSubmit, onSearchNewCase
                   handleReset();
                   onClose();
                 }}
-                className="pressable h-9 px-4 rounded-[4px] text-[13px] font-semibold"
-                style={{ background: "var(--ink)", color: "var(--surface)" }}
+                className="am-btn-primary"
               >
                 完成
               </button>
@@ -303,12 +324,7 @@ export default function AddCaseDrawer({ open, onClose, onSubmit, onSearchNewCase
                 type="button"
                 disabled={status === "parsing"}
                 onClick={onClose}
-                className="pressable h-9 px-4 rounded-[4px] text-[13px] font-medium disabled:opacity-40"
-                style={{
-                  background: "var(--surface)",
-                  border: "1px solid var(--line-strong)",
-                  color: "var(--ink-2)",
-                }}
+                className="am-btn-ghost"
               >
                 取消
               </button>
@@ -316,11 +332,7 @@ export default function AddCaseDrawer({ open, onClose, onSubmit, onSearchNewCase
                 type="button"
                 onClick={handleParse}
                 disabled={!isReady || status === "parsing"}
-                className="pressable h-9 px-5 rounded-[4px] text-[13px] font-semibold disabled:opacity-40"
-                style={{
-                  background: "var(--accent)",
-                  color: "var(--surface)",
-                }}
+                className="am-btn-primary"
               >
                 {status === "parsing" ? "处理中…" : status === "review" ? "确认入库" : "预览入库信息"}
               </button>

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Eye, EyeOff, LockKeyhole } from "lucide-react";
 import App from "../App";
 import { abortBusinessRequests, AUTH_REQUIRED, authRequest } from "../api";
-import mark from "../mark.svg";
+import amwayLogo from "../assets/amway-logo.png";
 import "./login.css";
 
 function LoginForm({ onLogin, message }) {
@@ -29,16 +29,20 @@ function LoginForm({ onLogin, message }) {
 
   return (
     <form onSubmit={submit} className="login-form">
-      <label htmlFor="login-user">账号</label>
-      <input id="login-user" autoComplete="username" name="username" placeholder="请输入账号" required />
-      <label htmlFor="login-password">密码</label>
-      <div className="login-password">
-        <input ref={password} id="login-password" autoComplete="current-password" name="password"
-          type={visible ? "text" : "password"} placeholder="请输入密码" required />
-        <button type="button" aria-label={visible ? "隐藏密码" : "显示密码"}
-          aria-pressed={visible} onClick={() => setVisible((v) => !v)}>
-          {visible ? <EyeOff /> : <Eye />}
-        </button>
+      <div className="login-field">
+        <label htmlFor="login-user">账号</label>
+        <input id="login-user" autoComplete="username" name="username" placeholder="请输入账号" required />
+      </div>
+      <div className="login-field">
+        <label htmlFor="login-password">密码</label>
+        <div className="login-password">
+          <input ref={password} id="login-password" autoComplete="current-password" name="password"
+            type={visible ? "text" : "password"} placeholder="请输入密码" required />
+          <button type="button" aria-label={visible ? "隐藏密码" : "显示密码"}
+            aria-pressed={visible} onClick={() => setVisible((v) => !v)}>
+            {visible ? <EyeOff /> : <Eye />}
+          </button>
+        </div>
       </div>
       <div className="login-feedback" role="alert">{error || message}</div>
       <button className="login-submit" type="submit" disabled={busy}>{busy ? "登录中…" : "登录"}</button>
@@ -126,13 +130,22 @@ export default function AuthGate() {
     }
   }
 
+  useEffect(() => {
+    const showPattern = state.page !== "ready";
+    document.body.classList.toggle("brand-pattern", showPattern);
+    return () => document.body.classList.remove("brand-pattern");
+  }, [state.page]);
+
   if (state.page === "ready") return <App username={state.username} onLogout={logout} />;
 
   return (
     <main className="login-page">
       <section className="login-panel" aria-labelledby="login-title">
-        <h1 id="login-title"><img src={mark} width="48" height="28" alt="" />AM Copilot</h1>
-        <p className="login-subtitle">案例提炼与业务赋能</p>
+        <div className="login-brand">
+          <img src={amwayLogo} alt="安利 Amway" />
+          <h1 id="login-title">AM Copilot</h1>
+        </div>
+        <p className="login-subtitle">案例提炼与业务赋能工作台</p>
         {state.page === "login" && <LoginForm onLogin={login} message={state.message} />}
         {state.page === "checking" && <p role="status">正在验证登录状态…</p>}
         {state.page === "error" && (

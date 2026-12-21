@@ -12,13 +12,14 @@ export default function AnswerRenderer({ text, citations, onCitationClick }) {
         return (
           <button
             key={i}
+            type="button"
             className="ref-number"
             data-case-id={token.caseId}
             aria-label={"查看引用 " + index + " 的原文"}
             title={"查看出处 · " + token.caseId}
             onClick={() => onCitationClick(token.caseId)}
           >
-            [{index}]
+            {index}
           </button>
         );
       }
@@ -39,8 +40,8 @@ export default function AnswerRenderer({ text, citations, onCitationClick }) {
             <div key={i} className="answer-list">
               {b.items.map((item, j) => (
                 <div key={j}>
-                  {item.num && <span className="ordinal">{item.num}</span>}
-                  <div>
+                  {item.num ? <span className="ordinal">{item.num}</span> : <span className="bullet-dot" />}
+                  <div className="min-w-0 flex-1">
                     {inline(item.text.replace(/^(\*\*[^*]+\*\*)　/, "$1。"))}
                     {item.evidence && <p className="excerpt">{inline(item.evidence)}</p>}
                   </div>

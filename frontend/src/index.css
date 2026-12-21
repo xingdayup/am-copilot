@@ -3,82 +3,112 @@
 @tailwind utilities;
 
 :root {
-  --bg: #fafafa;
-  --bg-band: #f6f6f6;
-  --surface: #fff;
-  --surface-raised: #fff;
-  --hover: #f5f5f5;
-  --active: #ededed;
-  --line: #dedede;
-  --line-strong: #bcbcbc;
-  --ink: #101010;
-  --ink-2: #373737;
-  --ink-3: #606060;
-  --accent: #11513e;
-  --accent-hover: #083c2d;
-  --accent-soft: #edf4f1;
-  --accent-soft-2: #e3eee9;
-  --accent-line: #b9cdc5;
-  --brass: var(--ink-2);
-  --brass-soft: var(--bg-band);
-  --brass-line: var(--line);
-  --cobalt: var(--ink-2);
-  --cobalt-soft: var(--bg-band);
-  --cobalt-line: var(--line);
+  color-scheme: light;
+  /* Amway Corporate Blue & Ice Porcelain Editorial Theme */
+  --bg: #fcfdfe;
+  --bg-band: #f4f6f9;
+  --surface: #ffffff;
+  --surface-raised: #ffffff;
+  --hover: #edf2fa;
+  --active: #e2eaf8;
+  --line: #e0e5ec;
+  --line-strong: #c7d0dc;
+
+  --ink: #192431;
+  --ink-2: #384554;
+  --ink-3: #566476;
+  --placeholder: #8b97a7;
+
+  --accent: #2c549c;
+  --accent-hover: #1f3f76;
+  --accent-soft: #edf2fa;
+  --accent-soft-2: #dce7ff;
+  --accent-line: #b9cbed;
+
+  --brass: #4a628c;
+  --brass-soft: #edf2fa;
+  --brass-line: #cddaf0;
+  --cobalt: #2c549c;
+  --cobalt-soft: #edf2fa;
+  --cobalt-line: #b9cbed;
 
   /* Status */
-  --ok: oklch(0.435 0.095 158);
-  --ok-soft: oklch(0.948 0.020 158);
-  --danger: oklch(0.505 0.165 24);
-  --danger-soft: oklch(0.958 0.022 24);
+  --ok: #267d57;
+  --ok-soft: #eaf6f0;
+  --warn: #fff3d9;
+  --warn-ink: #544619;
+  --danger: #b23b3b;
+  --danger-soft: #fbecec;
 
-  /* Crisp Architectural Shadows (restraint over glow) */
-  --shadow-xs: 0 1px 2px oklch(0.16 0.01 240 / 0.04);
-  --shadow-sm: 0 1px 2px oklch(0.16 0.01 240 / 0.04), 0 6px 18px -8px oklch(0.16 0.01 240 / 0.08);
-  --shadow-md: 0 2px 6px oklch(0.16 0.01 240 / 0.06), 0 16px 36px -12px oklch(0.16 0.01 240 / 0.12);
-  --shadow-drawer: -12px 0 40px -10px oklch(0.14 0.01 240 / 0.18);
+  /* Radii */
+  --control-radius: 10px;
+  --surface-radius: 16px;
+
+  /* Soft Architectural Navy-Tinted Shadows */
+  --shadow-xs: 0 2px 6px -2px rgba(24, 38, 62, 0.06);
+  --shadow-sm: 0 5px 20px -14px rgba(24, 38, 62, 0.22);
+  --shadow-md: 0 14px 36px -16px rgba(24, 38, 62, 0.26);
+  --shadow-pill: 0 14px 38px -16px rgba(44, 84, 156, 0.28), 0 3px 10px -5px rgba(44, 84, 156, 0.14);
+  --shadow-pill-focus: 0 18px 44px -16px rgba(44, 84, 156, 0.36), 0 0 0 4px rgba(44, 84, 156, 0.08);
+  --shadow-drawer: -12px 0 44px -14px rgba(24, 38, 62, 0.24);
+  --shadow-rail: 12px 0 48px -24px rgba(24, 38, 62, 0.28);
 
   /* Motion Curves */
   --ease-out-quart: cubic-bezier(0.25, 1, 0.5, 1);
   --ease-out-quint: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-drawer: cubic-bezier(0.2, 0.7, 0.2, 1);
 
   /* Typography */
-  --font-serif: var(--font-sans);
+  --font-serif: "Times New Roman", "Noto Serif SC", "Source Han Serif SC", "Songti SC", "STSong", "SimSun", serif;
   --font-sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "HarmonyOS Sans SC", "Hiragino Sans GB", "Microsoft YaHei", "Segoe UI", system-ui, sans-serif;
   --font-mono: "JetBrains Mono", "SF Mono", Menlo, Consolas, monospace;
 }
 
 [data-theme="dark"] {
-  --bg: oklch(0.145 0.007 240);
-  --bg-band: oklch(0.175 0.008 235);
-  --surface: oklch(0.185 0.008 235);
-  --surface-raised: oklch(0.215 0.009 235);
-  --hover: oklch(0.232 0.009 230);
-  --active: oklch(0.265 0.011 225);
+  color-scheme: dark;
+  --bg: #0f1722;
+  --bg-band: #141f2e;
+  --surface: #162133;
+  --surface-raised: #1c2940;
+  --hover: #1f2e47;
+  --active: #263959;
 
-  --line: oklch(0.262 0.009 230);
-  --line-strong: oklch(0.355 0.011 225);
+  --line: #25344d;
+  --line-strong: #35496b;
 
-  --ink: oklch(0.955 0.004 120);
-  --ink-2: oklch(0.835 0.006 140);
-  --ink-3: oklch(0.685 0.008 200);
+  --ink: #eef3fb;
+  --ink-2: #c4d0e3;
+  --ink-3: #8fa1bd;
+  --placeholder: #6e819f;
 
-  --accent: oklch(0.685 0.105 164);
-  --accent-hover: oklch(0.735 0.102 164);
-  --accent-soft: oklch(0.245 0.032 164);
-  --accent-soft-2: oklch(0.295 0.042 164);
-  --accent-line: oklch(0.425 0.068 164);
+  --accent: #6c9cf2;
+  --accent-hover: #8bb2f8;
+  --accent-soft: #1b2c48;
+  --accent-soft-2: #22385c;
+  --accent-line: #36568a;
 
-  --ok: oklch(0.695 0.105 158);
-  --ok-soft: oklch(0.245 0.032 158);
-  --danger: oklch(0.685 0.160 24);
-  --danger-soft: oklch(0.255 0.045 24);
+  --brass: #90b3ef;
+  --brass-soft: #1b2c48;
+  --brass-line: #36568a;
+  --cobalt: #6c9cf2;
+  --cobalt-soft: #1b2c48;
+  --cobalt-line: #36568a;
 
-  --shadow-xs: 0 1px 2px oklch(0.05 0.005 240 / 0.4);
-  --shadow-sm: 0 2px 8px oklch(0.05 0.005 240 / 0.45);
-  --shadow-md: 0 6px 24px oklch(0.04 0.005 240 / 0.55);
-  --shadow-drawer: -16px 0 48px -8px oklch(0.03 0.005 240 / 0.72);
+  --ok: #59c193;
+  --ok-soft: #163329;
+  --warn: #362e18;
+  --warn-ink: #f3da97;
+  --danger: #eb7373;
+  --danger-soft: #3a1d22;
+
+  --shadow-xs: 0 2px 6px -2px rgba(4, 9, 18, 0.45);
+  --shadow-sm: 0 6px 20px -12px rgba(4, 9, 18, 0.55);
+  --shadow-md: 0 16px 40px -14px rgba(4, 9, 18, 0.65);
+  --shadow-pill: 0 14px 38px -14px rgba(4, 9, 18, 0.72), 0 0 0 1px rgba(108, 156, 242, 0.14);
+  --shadow-pill-focus: 0 18px 44px -14px rgba(4, 9, 18, 0.78), 0 0 0 4px rgba(108, 156, 242, 0.16);
+  --shadow-drawer: -16px 0 48px -10px rgba(3, 7, 15, 0.76);
+  --shadow-rail: 14px 0 48px -18px rgba(3, 7, 15, 0.76);
 }
 
 * {
@@ -98,11 +128,47 @@ body {
   font-family: var(--font-sans);
   background: var(--bg);
   color: var(--ink);
-  font-size: 14px;
-  line-height: 1.6;
+  font-size: 14.5px;
+  line-height: 1.65;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   transition: background-color 220ms var(--ease-out-quart), color 220ms var(--ease-out-quart);
+}
+
+/* Signature bottom-right Amway floral watermark on Welcome & Login screens */
+body.brand-pattern::before {
+  content: "";
+  position: fixed;
+  right: -30px;
+  bottom: -46px;
+  width: min(600px, 50vw);
+  height: 330px;
+  background: url("./assets/amway-pattern.jpg") no-repeat right bottom / auto 100%;
+  mix-blend-mode: multiply;
+  filter: saturate(1.45) contrast(1.08);
+  pointer-events: none;
+  z-index: 3;
+  transform: rotate(-9deg);
+  transform-origin: right bottom;
+  -webkit-mask-image: linear-gradient(132deg, transparent 22%, #000 60%);
+  mask-image: linear-gradient(132deg, transparent 22%, #000 60%);
+}
+
+[data-theme="dark"] body.brand-pattern::before,
+[data-theme="dark"] .brand-pattern-bg::before {
+  mix-blend-mode: screen;
+  opacity: 0.12;
+  filter: invert(1) hue-rotate(180deg);
+}
+
+::selection {
+  background: var(--accent-soft-2);
+  color: var(--accent-hover);
+}
+
+input,
+textarea {
+  caret-color: var(--accent);
 }
 
 .font-serif-display {
@@ -118,47 +184,50 @@ pre,
 :focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
-  border-radius: 3px;
+  border-radius: 6px;
 }
 
-/* Editorial expanding top accent hairline on hover */
+/* Soft subtle card elevation on hover (replaces harsh hairline bar) */
 .swiss-card {
   position: relative;
   overflow: hidden;
+  border-radius: 16px;
+  box-shadow: var(--shadow-sm);
   transition: background-color 180ms var(--ease-out-quart), border-color 180ms var(--ease-out-quart),
-    transform 180ms var(--ease-out-expo);
-}
-
-.swiss-card::before {
-  content: "";
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: 2px;
-  background: var(--accent);
-  transform: scaleX(0);
-  transform-origin: left center;
-  transition: transform 260ms var(--ease-out-expo);
-}
-
-.swiss-card:hover::before {
-  transform: scaleX(1);
+    transform 180ms var(--ease-out-expo), box-shadow 180ms var(--ease-out-quart);
 }
 
 .swiss-card:hover {
   background: var(--surface-raised);
-  border-color: var(--line-strong);
+  border-color: var(--accent-line);
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-md);
 }
 
 /* Tactile micro-interaction */
 .pressable {
   transition: transform 140ms var(--ease-out-quart), background-color 160ms var(--ease-out-quart),
-    border-color 160ms var(--ease-out-quart), color 160ms var(--ease-out-quart);
+    border-color 160ms var(--ease-out-quart), color 160ms var(--ease-out-quart), box-shadow 160ms var(--ease-out-quart);
 }
 
 .pressable:active:not(:disabled) {
   transform: scale(0.98);
+}
+
+/* Subtle custom scrollbars */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(139, 151, 167, 0.28);
+  border-radius: 999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(44, 84, 156, 0.42);
 }
 
 /* Animations */
@@ -191,14 +260,16 @@ pre,
   }
 }
 
-@keyframes caretBlink {
+@keyframes stepBob {
   0%,
-  45% {
-    opacity: 1;
-  }
-  55%,
+  60%,
   100% {
-    opacity: 0.12;
+    transform: translateY(0);
+    opacity: 0.5;
+  }
+  30% {
+    transform: translateY(-3px);
+    opacity: 1;
   }
 }
 
@@ -211,18 +282,6 @@ pre,
   }
 }
 
-@keyframes citePulse {
-  0% {
-    box-shadow: 0 0 0 0 color-mix(in oklch, var(--accent) 50%, transparent);
-  }
-  40% {
-    box-shadow: 0 0 0 5px color-mix(in oklch, var(--accent) 18%, transparent);
-  }
-  100% {
-    box-shadow: 0 0 0 0 transparent;
-  }
-}
-
 .animate-fade-up {
   animation: fadeSlideUp 260ms var(--ease-out-expo) both;
 }
@@ -232,26 +291,14 @@ pre,
 }
 
 .animate-drawer-in {
-  animation: drawerIn 300ms var(--ease-out-expo) both;
-}
-
-.animate-cite-pulse {
-  animation: citePulse 850ms var(--ease-out-expo);
-}
-
-.stream-caret {
-  display: inline-block;
-  width: 2px;
-  height: 1.05em;
-  margin-left: 3px;
-  vertical-align: -0.15em;
-  background: var(--accent);
-  animation: caretBlink 850ms ease-in-out infinite;
+  animation: drawerIn 300ms var(--ease-drawer) both;
 }
 
 .rail-progress {
   position: relative;
   overflow: hidden;
+  border-radius: 999px;
+  background: var(--accent-soft);
 }
 
 .rail-progress::after {
@@ -260,17 +307,33 @@ pre,
   inset: 0;
   width: 38%;
   background: var(--accent);
+  border-radius: 999px;
   animation: progressSlide 1.4s var(--ease-out-quart) infinite;
 }
 
-.stagger-1 {
-  animation-delay: 45ms;
+.am-spinner {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 15px;
+  color: var(--accent);
 }
-.stagger-2 {
-  animation-delay: 90ms;
+
+.am-spinner i {
+  display: block;
+  width: 4.5px;
+  height: 4.5px;
+  border-radius: 50%;
+  background: currentColor;
+  animation: stepBob 900ms ease-in-out infinite;
 }
-.stagger-3 {
-  animation-delay: 135ms;
+
+.am-spinner i:nth-child(2) {
+  animation-delay: 110ms;
+}
+
+.am-spinner i:nth-child(3) {
+  animation-delay: 220ms;
 }
 
 @media (prefers-reduced-motion: reduce) {
