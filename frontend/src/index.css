@@ -1,0 +1,348 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color-scheme: light;
+  /* Amway Corporate Blue & Ice Porcelain Editorial Theme */
+  --bg: #fcfdfe;
+  --bg-band: #f4f6f9;
+  --surface: #ffffff;
+  --surface-raised: #ffffff;
+  --hover: #edf2fa;
+  --active: #e2eaf8;
+  --line: #e0e5ec;
+  --line-strong: #c7d0dc;
+
+  --ink: #192431;
+  --ink-2: #384554;
+  --ink-3: #566476;
+  --placeholder: #8b97a7;
+
+  --accent: #2c549c;
+  --accent-hover: #1f3f76;
+  --accent-soft: #edf2fa;
+  --accent-soft-2: #dce7ff;
+  --accent-line: #b9cbed;
+
+  --brass: #4a628c;
+  --brass-soft: #edf2fa;
+  --brass-line: #cddaf0;
+  --cobalt: #2c549c;
+  --cobalt-soft: #edf2fa;
+  --cobalt-line: #b9cbed;
+
+  /* Status */
+  --ok: #267d57;
+  --ok-soft: #eaf6f0;
+  --warn: #fff3d9;
+  --warn-ink: #544619;
+  --danger: #b23b3b;
+  --danger-soft: #fbecec;
+
+  /* Radii */
+  --control-radius: 10px;
+  --surface-radius: 16px;
+
+  /* Soft Architectural Navy-Tinted Shadows */
+  --shadow-xs: 0 2px 6px -2px rgba(24, 38, 62, 0.06);
+  --shadow-sm: 0 5px 20px -14px rgba(24, 38, 62, 0.22);
+  --shadow-md: 0 14px 36px -16px rgba(24, 38, 62, 0.26);
+  --shadow-pill: 0 14px 38px -16px rgba(44, 84, 156, 0.28), 0 3px 10px -5px rgba(44, 84, 156, 0.14);
+  --shadow-pill-focus: 0 18px 44px -16px rgba(44, 84, 156, 0.36), 0 0 0 4px rgba(44, 84, 156, 0.08);
+  --shadow-drawer: -12px 0 44px -14px rgba(24, 38, 62, 0.24);
+  --shadow-rail: 12px 0 48px -24px rgba(24, 38, 62, 0.28);
+
+  /* Motion Curves */
+  --ease-out-quart: cubic-bezier(0.25, 1, 0.5, 1);
+  --ease-out-quint: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-drawer: cubic-bezier(0.2, 0.7, 0.2, 1);
+
+  /* Typography */
+  --font-serif: "Times New Roman", "Noto Serif SC", "Source Han Serif SC", "Songti SC", "STSong", "SimSun", serif;
+  --font-sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "HarmonyOS Sans SC", "Hiragino Sans GB", "Microsoft YaHei", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", "SF Mono", Menlo, Consolas, monospace;
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0f1722;
+  --bg-band: #141f2e;
+  --surface: #162133;
+  --surface-raised: #1c2940;
+  --hover: #1f2e47;
+  --active: #263959;
+
+  --line: #25344d;
+  --line-strong: #35496b;
+
+  --ink: #eef3fb;
+  --ink-2: #c4d0e3;
+  --ink-3: #8fa1bd;
+  --placeholder: #6e819f;
+
+  --accent: #6c9cf2;
+  --accent-hover: #8bb2f8;
+  --accent-soft: #1b2c48;
+  --accent-soft-2: #22385c;
+  --accent-line: #36568a;
+
+  --brass: #90b3ef;
+  --brass-soft: #1b2c48;
+  --brass-line: #36568a;
+  --cobalt: #6c9cf2;
+  --cobalt-soft: #1b2c48;
+  --cobalt-line: #36568a;
+
+  --ok: #59c193;
+  --ok-soft: #163329;
+  --warn: #362e18;
+  --warn-ink: #f3da97;
+  --danger: #eb7373;
+  --danger-soft: #3a1d22;
+
+  --shadow-xs: 0 2px 6px -2px rgba(4, 9, 18, 0.45);
+  --shadow-sm: 0 6px 20px -12px rgba(4, 9, 18, 0.55);
+  --shadow-md: 0 16px 40px -14px rgba(4, 9, 18, 0.65);
+  --shadow-pill: 0 14px 38px -14px rgba(4, 9, 18, 0.72), 0 0 0 1px rgba(108, 156, 242, 0.14);
+  --shadow-pill-focus: 0 18px 44px -14px rgba(4, 9, 18, 0.78), 0 0 0 4px rgba(108, 156, 242, 0.16);
+  --shadow-drawer: -16px 0 48px -10px rgba(3, 7, 15, 0.76);
+  --shadow-rail: 14px 0 48px -18px rgba(3, 7, 15, 0.76);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+}
+
+body {
+  font-family: var(--font-sans);
+  background: var(--bg);
+  color: var(--ink);
+  font-size: 14.5px;
+  line-height: 1.65;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  transition: background-color 220ms var(--ease-out-quart), color 220ms var(--ease-out-quart);
+}
+
+/* Signature bottom-right Amway floral watermark on Welcome & Login screens */
+body.brand-pattern::before {
+  content: "";
+  position: fixed;
+  right: -30px;
+  bottom: -46px;
+  width: min(600px, 50vw);
+  height: 330px;
+  background: url("./assets/amway-pattern.jpg") no-repeat right bottom / auto 100%;
+  mix-blend-mode: multiply;
+  filter: saturate(1.45) contrast(1.08);
+  pointer-events: none;
+  z-index: 3;
+  transform: rotate(-9deg);
+  transform-origin: right bottom;
+  -webkit-mask-image: linear-gradient(132deg, transparent 22%, #000 60%);
+  mask-image: linear-gradient(132deg, transparent 22%, #000 60%);
+}
+
+[data-theme="dark"] body.brand-pattern::before,
+[data-theme="dark"] .brand-pattern-bg::before {
+  mix-blend-mode: screen;
+  opacity: 0.12;
+  filter: invert(1) hue-rotate(180deg);
+}
+
+::selection {
+  background: var(--accent-soft-2);
+  color: var(--accent-hover);
+}
+
+input,
+textarea {
+  caret-color: var(--accent);
+}
+
+.font-serif-display {
+  font-family: var(--font-serif);
+}
+
+code,
+pre,
+.font-mono {
+  font-family: var(--font-mono);
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+/* Soft subtle card elevation on hover (replaces harsh hairline bar) */
+.swiss-card {
+  position: relative;
+  overflow: hidden;
+  border-radius: 16px;
+  box-shadow: var(--shadow-sm);
+  transition: background-color 180ms var(--ease-out-quart), border-color 180ms var(--ease-out-quart),
+    transform 180ms var(--ease-out-expo), box-shadow 180ms var(--ease-out-quart);
+}
+
+.swiss-card:hover {
+  background: var(--surface-raised);
+  border-color: var(--accent-line);
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-md);
+}
+
+/* Tactile micro-interaction */
+.pressable {
+  transition: transform 140ms var(--ease-out-quart), background-color 160ms var(--ease-out-quart),
+    border-color 160ms var(--ease-out-quart), color 160ms var(--ease-out-quart), box-shadow 160ms var(--ease-out-quart);
+}
+
+.pressable:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+/* Subtle custom scrollbars */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(139, 151, 167, 0.28);
+  border-radius: 999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(44, 84, 156, 0.42);
+}
+
+/* Animations */
+@keyframes fadeSlideUp {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes drawerIn {
+  from {
+    transform: translateX(100%);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+
+@keyframes stepBob {
+  0%,
+  60%,
+  100% {
+    transform: translateY(0);
+    opacity: 0.5;
+  }
+  30% {
+    transform: translateY(-3px);
+    opacity: 1;
+  }
+}
+
+@keyframes progressSlide {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(260%);
+  }
+}
+
+.animate-fade-up {
+  animation: fadeSlideUp 260ms var(--ease-out-expo) both;
+}
+
+.animate-fade-in {
+  animation: fadeIn 180ms var(--ease-out-quart) both;
+}
+
+.animate-drawer-in {
+  animation: drawerIn 300ms var(--ease-drawer) both;
+}
+
+.rail-progress {
+  position: relative;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--accent-soft);
+}
+
+.rail-progress::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 38%;
+  background: var(--accent);
+  border-radius: 999px;
+  animation: progressSlide 1.4s var(--ease-out-quart) infinite;
+}
+
+.am-spinner {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 15px;
+  color: var(--accent);
+}
+
+.am-spinner i {
+  display: block;
+  width: 4.5px;
+  height: 4.5px;
+  border-radius: 50%;
+  background: currentColor;
+  animation: stepBob 900ms ease-in-out infinite;
+}
+
+.am-spinner i:nth-child(2) {
+  animation-delay: 110ms;
+}
+
+.am-spinner i:nth-child(3) {
+  animation-delay: 220ms;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
