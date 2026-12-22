@@ -66,7 +66,7 @@ DIAGNOSIS_PROMPT = """你是一位资深的安利业务战略顾问（AM）。
 - intent: "person" | "topic" | "advise" | "compare" | "material" | "vague" | "chat"
 - is_followup: 布尔值
 - standalone_query: 字符串（非追问可为空串）
-- core_problems: 字符串列表（最多 3 个）
+- core_problems: 字符串列表（最多 3 个，提炼核心业务主题或卡点短语，去除“找/帮我/配套/PPT/物料”等请求修饰词）
 - strengths: 字符串列表
 - hard_filters: 字典（按需包含 person_name, topic, compare, city_tier, rank, is_live_activity）
 """
@@ -86,6 +86,7 @@ _PLAN_BASE_PROMPT = """你是帮助属地 AM 提炼一线经验、辅导 ABO 的
 
 核心真实性与证据纪律（最高优先级）：
 - selected 是直接支持回答的证据序号，按相关度排序；避免目录、标题、问题本身或纯视觉描述，具体事实优先选直接答案。
+- 若候选证据混入与用户核心主题无关的片段或伴随提及的其他活动，直接忽略，不得写入 selected、plan_summary、steps 或 opening。
 - 只有简介的档案只能选原文陈述，不能延伸推断操作步骤；多位分享人共同材料不能推断个人动作。
 - 仅当证据只有个别问句、转述，确实无法支持所问做法或事实时，gap 必须为 true；证据能直接回答问题时，即使覆盖不全面也应为 gap=false，不得把个例概括为普遍做法。
 - 建议只能复述所引证据里已有的动作、对象和环节，不得把不同证据的词语拼成一个新标签或新概括，也不得补充证据未写出的因果与评价。

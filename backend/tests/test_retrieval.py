@@ -42,3 +42,68 @@ def test_scoped_dense_search_respects_allowed_ids(monkeypatch):
     # Empty intersection skips embedding call entirely
     assert asyncio.run(idx.search("测试", k=2, allowed_ids={999})) == []
     assert len(calls) == 1
+
+
+def test_retrieve_cases_prefers_model_extracted_topic_over_raw_modifier_noise():
+    import asyncio
+    import json
+    from app.database import get_conn
+    from app.prompts import PLAN_PROMPT
+    from app.retrieval.archive import retrieve_cases
+
+    with get_conn() as conn:
+        conn.execute(
+            "INSERT INTO cases VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (
+                "CASE000101",
+                "小而美读书会实操",
+                "领导人姓名：林知夏\n属地：东城群\n城市级别：三线城市\nPF25职级：助理营销经理",
+                "林知夏每周组织线下读书会共读，请老伙伴带一位新朋友参加读书会并分享生活感悟。",
+                "林知夏",
+                json.dumps(["林知夏"]),
+                "东城",
+                "三线城市",
+                "助理营销经理",
+                7,
+                "am_report",
+                "",
+                1,
+            ),
+        )
+        conn.execute(
+            "INSERT INTO cases VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (
+                "CASE000102",
+                "营养早餐社群运营红宝书",
+                "领导人姓名：周青禾\n属地：西城群\n城市级别：一线城市\nPF25职级：营销经理",
+                "营养早餐社群配有配套海报、配套打卡表、配套食谱、配套讲义与配套话术，偶尔也提过一次读书会。",
+                "周青禾",
+                json.dumps(["周青禾"]),
+                "西城",
+                "一线城市",
+                "营销经理",
+                8,
+                "am_report",
+                "",
+                1,
+            ),
+        )
+        conn.commit()
+
+    plan = {
+        "intent": "topic",
+        "planner": "model+rules",
+        "query": "找读书会案例和配套 PPT",
+        "core_problems": ["读书会"],
+        "strengths": [],
+        "hard_filters": {"topic": "读书会", "cross_source": True},
+        "terms": [],
+    }
+    calls = []
+    cases, evidence, _, _ = asyncio.run(retrieve_cases(plan, calls))
+    assert cases[0]["case_id"] == "CASE000101"
+    assert calls[0]["params"]["query"] == "读书会"
+    assert "配套" not in calls[0]["params"]["terms"]
+    assert all("读书" in e["evidence_quote"] for e in evidence)
+    assert "无关的片段" in PLAN_PROMPT
+

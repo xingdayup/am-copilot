@@ -132,7 +132,7 @@ def shortlist(rows, weighted, parts, vec, person="", text="", limit=5):
     return (picked + rest)[:limit]
 
 
-def read_passages(row, query, weights, subject="", limit=3, prefer_actions=False):
+def read_passages(row, query, weights, subject="", limit=3, prefer_actions=False, parts=None):
     """All excerpt offsets are relative to their own, unmodified case field."""
     cid = row["id"]
     member = subject or ("、".join(row["members"]) if len(row["members"])>1 else row["leader"]) or "未署名"
@@ -141,7 +141,7 @@ def read_passages(row, query, weights, subject="", limit=3, prefer_actions=False
     others = set(row["members"]) - {member}
     has_multiple = (row["intro"] or "").count("领导人姓名") > 1
     candidates = []
-    parts = focus(query).split()
+    parts = parts if parts is not None else focus(query).split()
     risk = re.search("风险|踩坑|误区|注意事项|避坑|教训", query)
     for field in (["intro", "content"] if row["has_full_text"] else ["intro"]):
         text = row[field] or ""
@@ -212,6 +212,36 @@ def read_passages(row, query, weights, subject="", limit=3, prefer_actions=False
     return selected
 
 
+def _model_search_text(plan, raw_text, people, compare, hf):
+    """Prefer the diagnosis model's extracted topic/core_problems over raw wording when available."""
+    if plan.get("planner") != "model+rules" or people or compare or hf.get("case_ids"):
+        return ""
+    raw_clean = (raw_text or "").strip()
+    topic = (hf.get("topic") or "").strip() if isinstance(hf.get("topic"), str) else ""
+    snippets = [topic] if topic else []
+    for item in plan.get("core_problems") or []:
+        if not isinstance(item, str):
+            continue
+        s = item.strip()
+        if not s or s in snippets:
+            continue
+        if topic and s == raw_clean:
+            continue
+        snippets.append(s)
+    merged = " ".join(snippets).strip()
+    if not merged:
+        return ""
+    if constraints_text := hf.get("rank"):
+        from app.rank import RANK_ABBR
+        merged = merged.replace(constraints_text, " ")
+        for abbreviation, name in RANK_ABBR.items():
+            if name in constraints_text:
+                merged = re.sub(r"(?<![a-zA-Z])" + re.escape(abbreviation) + r"(?![a-zA-Z])", " ", merged, flags=re.I)
+    if city := hf.get("city"):
+        merged = merged.replace(city, " ")
+    return merged.strip()
+
+
 async def retrieve_cases(plan, log):
     rows, seg_ids, df = snapshot()
     hf, query, intent = plan["hard_filters"], plan["query"], plan["intent"]
@@ -234,9 +264,17 @@ async def retrieve_cases(plan, log):
         rows = [r for r in rows if any(title in (r["title"] or "") for title in named_titles)]
     constraints = {k: hf[k] for k in ("rank", "city", "city_tier") if hf.get(k)}
     scope = [r for r in rows if filters_match(r, constraints)]
-    parts = focus(text).split()
     terms = [x for x in plan.get("terms", []) if x["meaning"] not in (hf.get("rank") or "")]
-    weights = query_terms(text, terms, " ".join(plan.get("core_problems", [])) if not people else "")
+    model_text = _model_search_text(plan, query, people, compare, hf)
+    model_weights = query_terms(model_text, terms) if model_text else {}
+    if model_weights and any(df[k] for k in model_weights):
+        search_text = model_text
+        parts = focus(model_text).split()
+        weights = model_weights
+    else:
+        search_text = text
+        parts = focus(text).split()
+        weights = query_terms(text, terms, " ".join(plan.get("core_problems", [])) if not people else "")
     if constraints:
         for token in tokenize_bigrams((hf.get("rank") or "") + " " + (hf.get("city_tier") or "")):
             weights.pop(token, None)
@@ -255,7 +293,7 @@ async def retrieve_cases(plan, log):
         if allowed_seg_ids is None or allowed_seg_ids:
             index = await load_hybrid_index()
             try:
-                for pos, sid in enumerate(await index.dense.search(text, k=15, allowed_ids=allowed_seg_ids)):
+                for pos, sid in enumerate(await index.dense.search(search_text, k=15, allowed_ids=allowed_seg_ids)):
                     vec.setdefault(seg_ids.get(sid), 4 / (1 + .25 * pos))
             except Exception:
                 degraded = True
@@ -320,7 +358,7 @@ async def retrieve_cases(plan, log):
                     seen.add(item[1]["id"])
     picked = picked[:5]
     log.append({"tool": "lookup_leader_cases" if people else "search_cases",
-                "params": {"query": text, "topics": topics, "people": people, "filters": constraints, "top_k": 5,
+                "params": {"query": search_text, "topics": topics, "people": people, "filters": constraints, "top_k": 5,
                            "terms": list(weights), "case_ids": hf.get("case_ids", [])},
                 "result": [{"case_id": r["id"], "score": round(s, 2), "subject": subject,
                             "side": side} for s,r,subject,side in picked],
@@ -346,7 +384,8 @@ async def retrieve_cases(plan, log):
         span_limit = 6 if hf.get("case_ids") else 4 if people else 3 if (compare or requested_groups) else 2
         spans = read_passages(row, text, span_weights, subject,
                               limit=span_limit,
-                              prefer_actions=bool(hf.get("case_ids")))
+                              prefer_actions=bool(hf.get("case_ids")),
+                              parts=parts)
         if requested_groups:
             spans = [e for e in spans if side in e["evidence_quote"] and len(e["evidence_quote"]) >= 20]
         for e in spans:
