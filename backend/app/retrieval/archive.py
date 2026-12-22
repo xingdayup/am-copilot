@@ -59,8 +59,10 @@ def filters_match(row, filters):
     if filters.get("city_tier"):
         requested = filters["city_tier"].removesuffix("城市").removesuffix("线")
         actual = (row["city_tier"] or "").removesuffix("城市").removesuffix("线")
-        if not actual or not (actual == requested or
-                              ("新" not in requested + actual and set(actual) <= set(requested))):
+        if not actual or not (
+            actual == requested
+            or ("新" not in requested + actual and (set(actual) <= set(requested) or set(requested) <= set(actual)))
+        ):
             return False
     return True
 

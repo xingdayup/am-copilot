@@ -107,3 +107,20 @@ def test_retrieve_cases_prefers_model_extracted_topic_over_raw_modifier_noise():
     assert all("读书" in e["evidence_quote"] for e in evidence)
     assert "无关的片段" in PLAN_PROMPT
 
+
+def test_city_tier_filter_matches_range_labels_without_relaxing_tiers():
+    from app.retrieval.archive import filters_match
+
+    # Real archive labels use ranges like 二三线城市 / 三四线城市 / 四五线城市
+    assert filters_match({"city_tier": "二三线城市"}, {"city_tier": "三线城市"})
+    assert filters_match({"city_tier": "三四线城市"}, {"city_tier": "三线城市"})
+    assert filters_match({"city_tier": "四五线城市"}, {"city_tier": "五线城市"})
+    assert filters_match({"city_tier": "三线城市"}, {"city_tier": "二三线城市"})
+    # Must NOT cross into unrelated tiers or confuse 一线 with 新一线
+    assert not filters_match({"city_tier": "四五线城市"}, {"city_tier": "三线城市"})
+    assert not filters_match({"city_tier": "一线城市"}, {"city_tier": "三线城市"})
+    assert not filters_match({"city_tier": "新一线城市"}, {"city_tier": "一线城市"})
+    assert not filters_match({"city_tier": "一线城市"}, {"city_tier": "新一线城市"})
+    assert filters_match({"city_tier": "新一线城市"}, {"city_tier": "新一线城市"})
+
+
