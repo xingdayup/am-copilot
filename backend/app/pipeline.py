@@ -162,6 +162,7 @@ async def run_chat_stream(req: ChatRequest):
         "materials": state.get("materials") or [],
         "filter_note": state.get("filter_note") or "",
         "boundary_notice": state.get("boundary_notice") or "",
+        "clarify_card": audit.get("clarify_card"),
         "trace": {"steps": state["trace"], "total_elapsed": elapsed},
         "answer_length": len(answer),
     }

@@ -194,6 +194,7 @@ function Turn({
   const caseMeta = reply.caseMeta || [];
   const steps = reply.trace?.steps || [];
   const generation = steps.find((s) => s.step === "generate")?.detail;
+  const clarifyCard = reply.clarifyCard || generation?.clarify_card || null;
   const local = generation?.mode === "extractive";
   const followUps =
     generation?.coaching && !reply.streaming && !streaming && !/话术|复盘表/.test(question || "");
@@ -270,6 +271,36 @@ function Turn({
           {reply.error ? (
             <div className="turn-error" role="alert">
               {reply.text}
+            </div>
+          ) : clarifyCard && !reply.streaming ? (
+            <div className="clarify-card" role="region" aria-label={clarifyCard.title || "我先确认一下"}>
+              <div className="clarify-head">
+                <span className="clarify-kicker">{clarifyCard.title || "我先确认一下"}</span>
+                {clarifyCard.preserved?.length > 0 && (
+                  <span className="clarify-scope">
+                    已保留条件：{clarifyCard.preserved.join(" · ")}
+                  </span>
+                )}
+              </div>
+              <p className="clarify-question">{clarifyCard.question}</p>
+              <div className="clarify-options">
+                {(clarifyCard.options || []).map((opt, idx) => (
+                  <button
+                    type="button"
+                    key={idx}
+                    className="clarify-option"
+                    disabled={streaming}
+                    onClick={() => send(opt.query)}
+                  >
+                    <span className="clarify-opt-main">
+                      <strong>{opt.label}</strong>
+                      {opt.desc && <small>{opt.desc}</small>}
+                    </span>
+                    <ArrowUpRight size={15} className="clarify-opt-arrow" />
+                  </button>
+                ))}
+              </div>
+              {clarifyCard.hint && <p className="clarify-hint">{clarifyCard.hint}</p>}
             </div>
           ) : (
             <>

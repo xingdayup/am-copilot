@@ -407,3 +407,49 @@ def test_anchor_prioritizes_the_requested_action():
     from app.coaching import anchor
     e = {"evidence_quote": "读书会开始时，老伙伴轮流领读，新朋友很少说话。小张邀请每位老伙伴带一位朋友来。"}
     assert anchor(e, "如何用读书会吸引新朋友") == "小张邀请每位老伙伴带一位朋友来"
+
+
+def test_clarify_card_grounds_in_db_topics_and_stream_matches(data):
+    unclear = ask("低职级社群案例")
+    assert unclear.diagnosis.intent == "vague"
+    assert trace(unclear)["calls"] == []
+    gen_detail = unclear.trace["steps"][-1]["detail"]
+    card = gen_detail.get("clarify_card")
+    assert card and card["title"] == "我先确认一下"
+    assert "低职级" in card["preserved"]
+    assert any("读书会" in opt["label"] for opt in card["options"])
+
+    # Stream emits matching clarify_card in done event and identical answer text
+    async def collect():
+        return [e async for e in run_chat_stream(ChatRequest(message="低职级社群案例"))]
+    events = asyncio.run(collect())
+    done_payload = events[-1][1]
+    assert "".join(p["text"] for ev, p in events if ev == "token") == unclear.answer
+    assert done_payload["clarify_card"] == card
+
+    # Clicking an option in the same conversation inherits the low-rank constraint cleanly
+    chosen_opt = next(opt for opt in card["options"] if "读书会" in opt["label"])
+    follow = ask(chosen_opt["query"], unclear.conversation_id)
+    assert follow.diagnosis.intent != "vague"
+    assert [c["case_id"] for c in trace(follow)["calls"][0]["result"]] == ["CASE000000"]
+
+
+def test_clarify_card_bare_topic_and_empty_db_fallback(tmp_path, monkeypatch):
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("DATABASE_URL", str(tmp_path / "empty.sqlite3"))
+    monkeypatch.setenv("OFFLINE", "true")
+    get_settings.cache_clear()
+    init_db()
+    try:
+        bare = ask("长客会")
+        bare_card = bare.trace["steps"][-1]["detail"]["clarify_card"]
+        assert "长客会" in bare_card["question"]
+        assert len(bare_card["options"]) == 3
+
+        # Empty DB: do not fabricate unavailable topics from thin air
+        empty = ask("社群开营")
+        empty_card = empty.trace["steps"][-1]["detail"]["clarify_card"]
+        assert empty.diagnosis.intent == "vague"
+        assert not any("读书会" in opt["label"] or "营养早餐" in opt["label"] for opt in empty_card["options"])
+    finally:
+        get_settings.cache_clear()

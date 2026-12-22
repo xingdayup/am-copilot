@@ -4,32 +4,7 @@ import re
 from typing import Dict, List, Optional
 
 from app.llm_client import chat_completion
-
-
-DIAGNOSIS_PROMPT = """你是一位资深的安利业务战略顾问（AM）。
-请根据用户的当前提问（必要时结合近几轮对话上下文），判断其核心意图并提取结构化检索条件。
-
-意图分类（六选一）：
-1. person：明确查询某位指定领导人或昵称的案例、背景、做法或事实（如“冀南乔”、“秋老师”、“习映秋所属城市”、“都老师案例”）。core_problems 留空列表，strengths 留空列表，hard_filters 必须包含 "person_name": "姓名或昵称"。
-2. compare：明确要求对比两位领导人或两种打法（如“对比寇景澄和扈知行”、“对比大健康社群和美花社群”）。hard_filters 必须包含 "compare": ["对象A", "对象B"]。
-3. material：明确找物料、PPT、海报、主背景、视频、课件、产品卖点/成分介绍、或历史活动方案/线下活动（如“帮我找免疫力的PPT”、“七夕节社群活动”、“汉本萃卖点”、“上海本月线下活动”）。core_problems 放入检索关键词，hard_filters 必须包含 "topic": "核心物料/活动关键词"；若用户问的是“本月/本周/近期/报名/排期”等实时活动，额外设置 "is_live_activity": true。
-4. topic：查询某个明确的社群主题、专题玩法或概念（如“美花社群运营路径”、“长客会引流做法”、“营养早餐转化会员”），且提问目标已比较具体。core_problems 放入 1-2 个主题问题，hard_filters 包含 "topic": "主题词"。
-5. advise：描述 ABO 或团队的具体现状与业务卡点，需要诊断问题并借鉴可迁移案例（如“EM以下新晋领导人社群活跃度低、老客转化慢怎么办”）。识别 1-3 个 core_problems、strengths（若有）、以及明确提及的 hard_filters（如 city_tier、rank）。
-6. vague：极短或宽泛、缺失具体目标与卡点的提问（例如仅输入“长客会”、“低职级案例”、“社群怎么运营”、“给点案例”）。core_problems 放入原始主题词，strengths 为空，hard_filters 仅放明确出现的条件（如 rank/topic）。
-7. chat：日常寒暄、生活闲聊、身份咨询或与安利/AM业务明显无关的对话（如“你好”、“你是谁”、“你吃了吗”、“今天天气怎么样”、“讲个笑话”）。core_problems 留空，strengths 留空，hard_filters 留空。
-
-如果提供了近几轮对话上下文（recent_history），请同时判断当前输入是否在延续上一轮话题（如补充人群、换城市/职级、要求话术/复盘/精简版等）：
-- 若是追问，设 is_followup=true，并输出 standalone_query（将上一轮主题与本轮补充合并成一句完整清晰的独立提问）；
-- 若用户开启了全新的无关话题或闲聊，设 is_followup=false，standalone_query 留空。
-
-严格输出 JSON 对象，包含以下键：
-- intent: "person" | "topic" | "advise" | "compare" | "material" | "vague" | "chat"
-- is_followup: 布尔值
-- standalone_query: 字符串（非追问可为空串）
-- core_problems: 字符串列表（最多 3 个）
-- strengths: 字符串列表
-- hard_filters: 字典（按需包含 person_name, topic, compare, city_tier, rank, is_live_activity）
-"""
+from app.prompts import DIAGNOSIS_PROMPT, has_substantive_topic
 
 _MATERIAL_KEYWORDS = (
     "PPT", "ppt", "海报", "主背景", "视频", "影片", "课件", "物料", "下载",
@@ -141,7 +116,7 @@ def _fallback_diagnose(msg):
         intent = "person"
         hf["person_name"] = leaders[0]
     elif not case_ids and (
-        re.fullmatch(r"(?:给我|帮我|推荐|找|来|想要|一些|几个|一个|点|个|适合的|相关|案例|资料|内容|建议|做法|看看|社群怎么运营|[高低]职级|[？?！。 ])+", msg)
+        not has_substantive_topic(msg)
         or _VAGUE_BARE_TOPICS.match(msg)
         or (re.fullmatch(r"[\u4e00-\u9fff]{2,3}", msg) and not _SHORT_BUSINESS_HINT.search(msg))
     ):

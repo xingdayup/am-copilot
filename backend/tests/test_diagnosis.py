@@ -77,3 +77,23 @@ def test_structured_followup_rewrites_query_and_inherits_constraints(monkeypatch
     assert res["query"] == "针对宝妈人群的钙片相关推广方案"
     assert res["hard_filters"]["rank"] == "营销经理以下"
     assert res["intent"] == "advise"
+
+
+def test_generic_container_words_gate_vague_vs_substantive():
+    from app.prompts import DIAGNOSIS_PROMPT, has_substantive_topic, load_prompt_section
+
+    for container_only in ("社群开营", "我的线上打卡营怎么运营", "群里怎么搞", "低职级社群案例"):
+        assert not has_substantive_topic(container_only)
+        assert asyncio.run(diagnosis_module.diagnose(container_only))["intent"] == "vague"
+
+    for substantive in ("护胃营开营", "营养早餐社群如何带动互动", "读书会引流"):
+        assert has_substantive_topic(substantive)
+        assert asyncio.run(diagnosis_module.diagnose(substantive))["intent"] != "vague"
+
+    # Prompt hygiene: no real in-corpus leader names leaked in diagnosis prompt, and scene sections stay scoped.
+    for leaked in ("冀南乔", "习映秋", "寇景澄", "扈知行"):
+        assert leaked not in DIAGNOSIS_PROMPT
+    assert "quote_indices" in load_prompt_section("material")
+    assert "quote_indices" not in load_prompt_section("advise")
+    assert "contrasts" in load_prompt_section("compare")
+    assert "contrasts" not in load_prompt_section("material")

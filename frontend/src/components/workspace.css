@@ -856,6 +856,117 @@ button:disabled {
   font-size: 14px;
 }
 
+/* Structured Interactive Clarify Card (Format 1) */
+.clarify-card {
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: 16px;
+  padding: 18px 20px 16px;
+  box-shadow: var(--shadow-sm);
+}
+
+.clarify-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+
+.clarify-kicker {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent-hover);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.clarify-scope {
+  font-size: 12px;
+  color: var(--ink-3);
+}
+
+.clarify-question {
+  margin: 0 0 14px;
+  font-size: 15.5px;
+  font-weight: 650;
+  color: var(--ink);
+  line-height: 1.5;
+}
+
+.clarify-options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.clarify-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  text-align: left;
+  transition: background-color 150ms, border-color 150ms, transform 150ms, box-shadow 150ms;
+}
+
+.clarify-option:hover:not(:disabled) {
+  background: var(--accent-soft);
+  border-color: var(--accent-line);
+  transform: translateY(-1px);
+  box-shadow: var(--shadow-xs);
+}
+
+.clarify-opt-main {
+  min-width: 0;
+  display: grid;
+  gap: 3px;
+}
+
+.clarify-opt-main strong {
+  font-size: 14px;
+  font-weight: 650;
+  color: var(--ink);
+  line-height: 1.35;
+}
+
+.clarify-opt-main small {
+  font-size: 12px;
+  color: var(--ink-3);
+  line-height: 1.4;
+}
+
+.clarify-opt-arrow {
+  flex: none;
+  color: var(--accent);
+  opacity: 0.72;
+  transition: transform 150ms, opacity 150ms;
+}
+
+.clarify-option:hover:not(:disabled) .clarify-opt-arrow {
+  opacity: 1;
+  transform: translate(1px, -1px);
+}
+
+.clarify-hint {
+  margin: 12px 0 0;
+  font-size: 12.5px;
+  color: var(--ink-3);
+}
+
+@media (max-width: 680px) {
+  .clarify-options {
+    grid-template-columns: 1fr;
+  }
+}
+
 /* Editorial Answer Styling */
 .answer {
   font-size: 15px;

@@ -208,6 +208,7 @@ export default function App({ username, onLogout }) {
           materials: [],
           filterNote: "",
           boundaryNotice: "",
+          clarifyCard: null,
         },
       ],
     }));
@@ -237,6 +238,7 @@ export default function App({ username, onLogout }) {
             materials: payload.materials ?? m.materials,
             filterNote: payload.filter_note ?? m.filterNote,
             boundaryNotice: payload.boundary_notice ?? m.boundaryNotice,
+            clarifyCard: payload.clarify_card ?? m.clarifyCard,
             trace: {
               ...(m.trace || {}),
               steps: [...((m.trace || {}).steps || []), { step: payload.step, detail: payload.detail }],
@@ -261,6 +263,7 @@ export default function App({ username, onLogout }) {
             materials: payload.materials ?? m.materials,
             filterNote: payload.filter_note ?? m.filterNote,
             boundaryNotice: payload.boundary_notice ?? m.boundaryNotice,
+            clarifyCard: payload.clarify_card ?? m.clarifyCard,
             trace: {
               ...(m.trace || {}),
               ...(payload.trace || {}),
