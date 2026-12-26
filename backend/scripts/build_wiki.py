@@ -26,7 +26,8 @@ def main() -> int:
     parser.add_argument("--offline", action="store_true", help="Compile deterministically without LLM calls.")
     parser.add_argument("--force", action="store_true", help="Recompile pages even if source_hash is unchanged.")
     parser.add_argument("--only", default="", help="Compile only one topic, leader name, or page ID.")
-    parser.add_argument("--max-leaders", type=int, default=12, help="Maximum leader profile pages to discover.")
+    parser.add_argument("--max-leaders", type=int, default=40, help="Maximum leader profile pages to discover.")
+    parser.add_argument("--concurrency", type=int, default=4, help="Concurrent LLM compilation requests.")
     parser.add_argument("--lint", action="store_true", help="Run Lint audit only without compiling.")
     parser.add_argument("--json", action="store_true", help="Print machine-readable JSON output.")
     args = parser.parse_args()
@@ -50,12 +51,18 @@ def main() -> int:
                         print(f"      * ({iss['severity']}) {iss['code']}: {iss['message']}")
         return 1 if report["error_count"] > 0 else 0
 
+    def _progress(done, total, pid, title, mode, status):
+        if not args.json:
+            print(f"[{done}/{total}] {pid} ({mode}/{status}) - {title}", flush=True)
+
     result = asyncio.run(
         compile_wiki(
             use_llm=not args.offline,
             force=args.force,
             only_id=args.only or None,
             max_leaders=args.max_leaders,
+            concurrency=args.concurrency,
+            on_progress=_progress,
         )
     )
     if args.json:

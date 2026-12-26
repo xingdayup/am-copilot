@@ -9,6 +9,7 @@ Architecture principles:
 """
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import os
@@ -33,6 +34,10 @@ PLAYBOOK_SPECS: Tuple[Tuple[str, str, str], ...] = (
     ("长客会", "playbook-long-term", "长客会经营方法论"),
     ("健康焕龄", "playbook-healthy-aging", "健康焕龄社群方法论"),
     ("工具提效", "playbook-tools", "数字化与工具提效方法论"),
+    ("大小群分层承接", "playbook-tiered-groups", "大群+小群分层承接方法论"),
+    ("公域与视频号引流", "playbook-public-domain", "公域与视频号引流方法论"),
+    ("产品体验与搭配", "playbook-product-experience", "产品体验与搭配切入方法论"),
+    ("线下活动与打卡营", "playbook-events-bootcamp", "线下主题活动与打卡营方法论"),
 )
 
 CHALLENGE_SPECS: Tuple[Tuple[str, str, str], ...] = (
@@ -43,7 +48,49 @@ CHALLENGE_SPECS: Tuple[Tuple[str, str, str], ...] = (
     ("引流", "challenge-acquisition", "新朋友引流与邀约指南"),
     ("持续留存", "challenge-retention", "老客陪伴与持续留存指南"),
     ("代际协作", "challenge-intergenerational", "代际协作与新生代融入指南"),
+    ("低职级起步", "challenge-low-rank", "低职级（EM以下）起步实战指南"),
+    ("下沉市场破局", "challenge-lower-tier-cities", "三四五线下沉市场破局指南"),
+    ("新人邀约与跟进", "challenge-first-invite", "新朋友首次邀约与跟进指南"),
+    ("AM属地赋能实战", "challenge-am-coaching", "AM 属地赋能与辅导实战指南"),
 )
+
+# Extended topic matchers for high-frequency AM methodology dimensions beyond knowledge.TOPICS
+EXTENDED_TOPIC_RULES: Dict[str, Dict[str, Any]] = {
+    "大小群分层承接": {
+        "content_regex": r"大群|小群|大社群|小社群|分流|承接",
+        "query_regex": r"大群|小群|大社群|小社群|分层|分流|承接",
+    },
+    "公域与视频号引流": {
+        "content_regex": r"视频号|直播|公域|小红书|抖音|短视频",
+        "query_regex": r"视频号|直播|公域|小红书|抖音|短视频|线上引流",
+    },
+    "产品体验与搭配": {
+        "content_regex": r"体验|搭配|蛋白|钙|益生菌|维生素|倍力健|纽崔莱|雅姿|净水|皇后锅|体测",
+        "query_regex": r"产品|搭配|钙片|蛋白|益生菌|维生素|倍力健|纽崔莱|雅姿|净水|皇后锅|体测|体验切入",
+    },
+    "线下活动与打卡营": {
+        "content_regex": r"工作坊|沙龙|分享会|线下活动|主题活动|打卡营|21天|破冰",
+        "query_regex": r"工作坊|沙龙|分享会|线下活动|主题活动|打卡营|21天|开营|破冰",
+    },
+    "低职级起步": {
+        "content_regex": r"起步|新晋|主任|助理|小而美|从零",
+        "query_regex": r"低职级|EM以下|营销经理以下|新晋|起步|初级|主任",
+        "row_filter": lambda r: 1 <= int(r.get("rank_idx") or 0) <= 7,
+    },
+    "下沉市场破局": {
+        "content_regex": r"三线|四线|五线|下沉|本地|熟人|县|小城市",
+        "query_regex": r"三线|四线|五线|下沉|县域|小城市|二三线|三四线|四五线",
+        "row_filter": lambda r: any(c in (r.get("city_tier") or "") for c in ("三", "四", "五")),
+    },
+    "新人邀约与跟进": {
+        "content_regex": r"邀约|邀请|带一位|新朋友|回访|跟进|一对一",
+        "query_regex": r"邀约|邀请|首次|新朋友|新人|回访|跟进|一对一",
+    },
+    "AM属地赋能实战": {
+        "content_regex": r"AM赋能|属地|陪跑|复盘|共创|教练式|提问引导|辅导",
+        "query_regex": r"\bAM\b|属地|辅导|赋能|陪跑|复盘|话术|沟通",
+    },
+}
 
 KIND_DIRS = {
     "playbook": "playbooks",
@@ -208,7 +255,25 @@ def _topic_meta_map() -> Dict[str, Tuple[str, str, str]]:
     return out
 
 
-def discover_targets(conn: sqlite3.Connection, max_leaders: int = 12) -> List[Dict[str, Any]]:
+def _match_extended_topic_rows(all_full_rows: List[dict], topic: str) -> List[dict]:
+    rule = EXTENDED_TOPIC_RULES.get(topic)
+    if not rule:
+        return []
+    row_filter = rule.get("row_filter")
+    pat = re.compile(rule["content_regex"], re.I)
+    scored: List[Tuple[int, int, dict]] = []
+    for r in all_full_rows:
+        if row_filter and not row_filter(r):
+            continue
+        blob = (r.get("title") or "") + "\n" + (r.get("content") or "")
+        hits = len(pat.findall(blob))
+        if row_filter or hits >= 2:
+            scored.append((hits, len(r.get("content") or ""), r))
+    scored.sort(key=lambda x: (-x[0], -x[1], x[2]["id"]))
+    return [r for _, _, r in scored]
+
+
+def discover_targets(conn: sqlite3.Connection, max_leaders: int = 40) -> List[Dict[str, Any]]:
     """Discover all eligible playbook, challenge, and multi-case leader targets in SQLite."""
     total_cases = conn.execute("SELECT COUNT(*) FROM cases").fetchone()[0]
     has_et = bool(
@@ -225,16 +290,26 @@ def discover_targets(conn: sqlite3.Connection, max_leaders: int = 12) -> List[Di
         ):
             topic_counts[row["topic"]] = row["cnt"]
 
+    full_rows = [
+        dict(r)
+        for r in conn.execute("SELECT id, title, intro, content, city_tier, rank_idx FROM cases WHERE has_full_text = 1")
+    ]
     # Fallback regex check if evidence_topics isn't populated yet
-    if not topic_counts and total_cases:
-        rows = conn.execute("SELECT id, title, intro, content FROM cases WHERE has_full_text = 1").fetchall()
+    if not topic_counts and full_rows:
         for topic, regex in TOPICS.items():
             pat = re.compile(regex, re.I)
             cnt = sum(
-                1 for r in rows if pat.search((r["title"] or "") + "\n" + (r["content"] or ""))
+                1 for r in full_rows if pat.search((r["title"] or "") + "\n" + (r["content"] or ""))
             )
             if cnt:
                 topic_counts[topic] = cnt
+
+    # Extended high-frequency methodology pages (require >= 3 cases on real corpora, >= 2 on tiny sample DBs)
+    min_ext = 3 if total_cases >= 20 else 2
+    for ext_topic in EXTENDED_TOPIC_RULES:
+        matched_ext = _match_extended_topic_rows(full_rows, ext_topic)
+        if len(matched_ext) >= min_ext:
+            topic_counts[ext_topic] = len(matched_ext)
 
     targets: List[Dict[str, Any]] = []
     for topic, pid, title in PLAYBOOK_SPECS:
@@ -330,10 +405,14 @@ def _compute_source_hash(case_rows: List[dict], material_ids: List[str]) -> str:
 
 
 def _collect_topic_bundle(conn: sqlite3.Connection, topic: str, max_cases: int = 16) -> Dict[str, Any]:
-    regex = TOPICS.get(topic, re.escape(topic))
+    ext_rule = EXTENDED_TOPIC_RULES.get(topic)
+    regex = ext_rule["content_regex"] if ext_rule else TOPICS.get(topic, re.escape(topic))
     has_et = bool(conn.execute("SELECT 1 FROM sqlite_master WHERE name='evidence_topics'").fetchone())
     full_rows: List[dict] = []
-    if has_et:
+    if ext_rule:
+        all_rows = [dict(r) for r in conn.execute("SELECT * FROM cases WHERE has_full_text = 1 ORDER BY id")]
+        full_rows = _match_extended_topic_rows(all_rows, topic)
+    elif has_et:
         rows = conn.execute(
             """SELECT c.*, COUNT(t.rowid) AS topic_hits
                FROM cases c
@@ -345,7 +424,7 @@ def _collect_topic_bundle(conn: sqlite3.Connection, topic: str, max_cases: int =
         ).fetchall()
         full_rows = [dict(r) for r in rows]
 
-    if not full_rows:
+    if not full_rows and not ext_rule:
         pat = re.compile(regex, re.I)
         all_rows = [dict(r) for r in conn.execute("SELECT * FROM cases WHERE has_full_text = 1 ORDER BY id")]
         full_rows = [
@@ -918,15 +997,37 @@ def _all_known_link_targets(targets: List[Dict[str, Any]], existing_pages: Optio
     return known
 
 
+def _clean_llm_body(body: str, known_links: set, allowed_full_ids: set) -> str:
+    """Normalize LLM-drafted Wiki body: keep valid links/IDs, soften dead wikilinks, strip hallucinated IDs."""
+    text = re.sub(r"https?://\S+", "", body or "")
+    text = re.sub(r"(?<!\d)(?:\+?86)?1[3-9]\d{9}(?!\d)", "", text)
+
+    def _fix_link(m):
+        name = m.group(1).strip()
+        return m.group(0) if name in known_links else name
+
+    text = _WIKILINK_RE.sub(_fix_link, text)
+
+    def _fix_case(m):
+        cid = m.group(0).strip("[]").upper()
+        return m.group(0) if cid in allowed_full_ids else ""
+
+    text = re.sub(r"\[CASE[A-Z0-9]{4,}\]", _fix_case, text)
+    text = re.sub(r"[ \t]{2,}", " ", text)
+    return text.strip()
+
+
 async def compile_wiki(
     *,
     wiki_dir: Optional[Path] = None,
     use_llm: bool = True,
     force: bool = False,
     only_id: Optional[str] = None,
-    max_leaders: int = 12,
+    max_leaders: int = 40,
+    concurrency: int = 4,
+    on_progress=None,
 ) -> Dict[str, Any]:
-    """Compile missing or stale Wiki pages atomically, then run deterministic Lint."""
+    """Compile missing or stale Wiki pages atomically (with bounded LLM concurrency), then run Lint."""
     target_dir = get_wiki_dir(wiki_dir)
     target_dir.mkdir(parents=True, exist_ok=True)
 
@@ -948,11 +1049,8 @@ async def compile_wiki(
         else:
             selected = targets
 
-        compiled_ids: List[str] = []
+        work_items: List[Tuple[Dict[str, Any], Path, Dict[str, Any]]] = []
         skipped_ids: List[str] = []
-        llm_count = 0
-        extractive_count = 0
-
         for target in selected:
             kind = target["kind"]
             pid = target["id"]
@@ -962,8 +1060,6 @@ async def compile_wiki(
                 if kind == "leader"
                 else _collect_topic_bundle(conn, target["topic"])
             )
-
-            # Skip unchanged pages unless force=True
             if not force and path.exists():
                 old_meta, _ = _parse_page(path.read_text(encoding="utf-8"))
                 if old_meta.get("source_hash") == bundle["source_hash"] and (
@@ -971,61 +1067,80 @@ async def compile_wiki(
                 ):
                     skipped_ids.append(pid)
                     continue
+            work_items.append((target, path, bundle))
 
-            compiler_mode = "extractive"
-            body = None
-            fallback_md, fallback_summary = (
-                _render_extractive_leader_md(target["title"], bundle, available_links)
-                if kind == "leader"
-                else _render_extractive_topic_md(target["title"], bundle, available_links)
-            )
-            if use_llm and get_settings().online:
+    sem = asyncio.Semaphore(max(1, int(concurrency)))
+    compiled_ids: List[str] = []
+    llm_count = 0
+    extractive_count = 0
+    done_counter = 0
+    total_work = len(work_items)
+
+    async def _compile_one(target: Dict[str, Any], path: Path, bundle: Dict[str, Any]):
+        nonlocal llm_count, extractive_count, done_counter
+        kind = target["kind"]
+        pid = target["id"]
+        fallback_md, fallback_summary = (
+            _render_extractive_leader_md(target["title"], bundle, available_links)
+            if kind == "leader"
+            else _render_extractive_topic_md(target["title"], bundle, available_links)
+        )
+        compiler_mode = "extractive"
+        body = None
+        allowed_full_ids = {cid for cid in bundle["all_case_ids"] if case_map.get(cid, {}).get("has_full_text")}
+        if use_llm and get_settings().online:
+            async with sem:
                 llm_body = await _compile_with_llm(target, bundle, available_links)
-                if llm_body:
-                    # Immediate field-level sanity gate: reject LLM draft if it hallucinated case IDs or intro-only actions
-                    probe_issues = _lint_single_page(
-                        {"kind": kind, "source_hash": bundle["source_hash"]},
-                        llm_body,
-                        case_map,
-                        known_links,
-                        live_hash=bundle["source_hash"],
-                    )
-                    if not any(iss["severity"] == "error" for iss in probe_issues):
-                        body = llm_body
-                        compiler_mode = "llm"
+            if llm_body:
+                cleaned_llm = _clean_llm_body(llm_body, known_links, allowed_full_ids)
+                probe_issues = _lint_single_page(
+                    {"kind": kind, "source_hash": bundle["source_hash"]},
+                    cleaned_llm,
+                    case_map,
+                    known_links,
+                    live_hash=bundle["source_hash"],
+                )
+                if not any(iss["severity"] == "error" for iss in probe_issues):
+                    body = cleaned_llm
+                    compiler_mode = "llm"
 
-            if body is None:
-                body = fallback_md
-                compiler_mode = "extractive"
+        if body is None:
+            body = fallback_md
+            compiler_mode = "extractive"
 
-            if compiler_mode == "llm":
-                llm_count += 1
-            else:
-                extractive_count += 1
+        summary = _summarize_body(body, fallback_summary)
+        meta = {
+            "id": pid,
+            "kind": kind,
+            "title": target["title"],
+            "topic": target.get("topic") or "",
+            "leader": target.get("leader") or "",
+            "summary": summary,
+            "source_cases": bundle["all_case_ids"][:40],
+            "source_count": bundle["total_full_text"],
+            "materials": [m["article_id"] for m in bundle["materials"]],
+            "source_hash": bundle["source_hash"],
+            "compiler": compiler_mode,
+            "status": "verified",
+            "lint_warnings": [],
+            "updated_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        }
+        issues = _lint_single_page(meta, body, case_map, known_links, live_hash=bundle["source_hash"])
+        meta["status"] = "needs_review" if issues else "verified"
+        meta["lint_warnings"] = [iss["message"] for iss in issues]
 
-            summary = _summarize_body(body, fallback_summary)
-            meta = {
-                "id": pid,
-                "kind": kind,
-                "title": target["title"],
-                "topic": target.get("topic") or "",
-                "leader": target.get("leader") or "",
-                "summary": summary,
-                "source_cases": bundle["all_case_ids"][:40],
-                "source_count": bundle["total_full_text"],
-                "materials": [m["article_id"] for m in bundle["materials"]],
-                "source_hash": bundle["source_hash"],
-                "compiler": compiler_mode,
-                "status": "verified",
-                "lint_warnings": [],
-                "updated_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-            }
-            issues = _lint_single_page(meta, body, case_map, known_links, live_hash=bundle["source_hash"])
-            meta["status"] = "needs_review" if issues else "verified"
-            meta["lint_warnings"] = [iss["message"] for iss in issues]
+        _atomic_write(path, _dump_frontmatter(meta) + "\n\n" + body.strip() + "\n")
+        compiled_ids.append(pid)
+        if compiler_mode == "llm":
+            llm_count += 1
+        else:
+            extractive_count += 1
+        done_counter += 1
+        if on_progress:
+            on_progress(done_counter, total_work, pid, target["title"], compiler_mode, meta["status"])
 
-            _atomic_write(path, _dump_frontmatter(meta) + "\n\n" + body.strip() + "\n")
-            compiled_ids.append(pid)
+    if work_items:
+        await asyncio.gather(*(_compile_one(t, p, b) for t, p, b in work_items))
 
     lint_report = lint_wiki(wiki_dir=target_dir, write_back=True)
     if compiled_ids:
@@ -1309,6 +1424,10 @@ async def refresh_wiki_for_case(case_id: str, *, use_llm: bool = False, wiki_dir
         for topic, regex in TOPICS.items():
             if re.search(regex, text, re.I) and topic in topic_map:
                 affected_ids.append(topic_map[topic][1])
+        for ext_topic, rule in EXTENDED_TOPIC_RULES.items():
+            rf = rule.get("row_filter")
+            if ext_topic in topic_map and (rf and rf(row_dict) or (not rf and re.search(rule["content_regex"], text, re.I))):
+                affected_ids.append(topic_map[ext_topic][1])
         for person in names(row_dict):
             lid = leader_slug(person)
             if (target_dir / "leaders" / f"{lid}.md").exists():
@@ -1387,7 +1506,8 @@ def match_wiki_pages(
             elif leader and any(leader in (c.get("leader") or "") for c in (retrieved_cases or [])):
                 score += 2.5
         else:
-            regex = TOPICS.get(topic)
+            ext_rule = EXTENDED_TOPIC_RULES.get(topic)
+            regex = ext_rule["query_regex"] if ext_rule else TOPICS.get(topic)
             if topic and topic in query:
                 score += 10.0
             elif regex and re.search(regex, query, re.I):
