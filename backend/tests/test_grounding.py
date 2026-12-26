@@ -276,3 +276,51 @@ async def test_chat_intent_streams_deltas_incrementally_and_falls_back_cleanly(m
         )
     ])
     assert "AM Copilot" in fallback_text and fallback_audit["mode"] == "rules"
+
+
+@pytest.mark.asyncio
+async def test_conversational_streaming_preserves_valid_cites_and_strips_fake_ids(monkeypatch):
+    class Online:
+        online = True
+
+    seen_messages = []
+
+    async def fake_stream(messages, temperature=0.45):
+        seen_messages.extend(messages)
+        for chunk in (
+            "关于读书会拉新，一线有个很实用的做法：",
+            "先邀请老伙伴带朋友体验绘画再聊读书会 [CASE",
+            "000001]，同时安排班委跟进 [CASE999999]。\n\n",
+            "你可以先问问 ABO 最近一次邀请卡在哪一步？",
+        ):
+            yield chunk
+
+    monkeypatch.setattr(generation, "get_settings", Online)
+    monkeypatch.setattr(generation, "chat_completion_stream", fake_stream)
+    audit = {}
+    history = [{"message": "我在看三线城市案例", "answer": "好的，我们可以结合三线市场情况来看。"}]
+    wiki_refs = [{"id": "playbook-reading-club", "title": "读书会社群运营方法论", "summary": "共读引流", "prompt_digest": "流派 1：熟人带新"}]
+
+    chunks = [
+        delta async for delta in generation.generate_answer_stream(
+            _diagnosis("读书会怎么吸引新朋友？", "advise"),
+            _evidence(),
+            [],
+            _meta(),
+            user_message="读书会怎么吸引新朋友？",
+            history=history,
+            wiki_refs=wiki_refs,
+            audit=audit,
+        )
+    ]
+    full = "".join(chunks)
+    assert len(chunks) >= 2
+    assert "[CASE000001]" in full
+    assert "CASE999999" not in full
+    assert audit["mode"] == "model_conversational"
+    assert audit["coaching"] == "conversational"
+    assert [s["case_id"] for s in audit["selected"]] == ["CASE000001"]
+    assert audit["wiki_ids"] == ["playbook-reading-club"]
+    assert any(m["role"] == "assistant" and "三线市场" in m["content"] for m in seen_messages)
+    assert "方法论百科参考" in seen_messages[-1]["content"]
+

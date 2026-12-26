@@ -37,3 +37,9 @@ class AddCaseRequest(BaseModel):
 class AddCaseResponse(BaseModel):
     case_id: str
     parsed: Dict[str, Any]
+
+
+class WikiCompileRequest(BaseModel):
+    page_id: Optional[str] = None
+    force: bool = False
+    use_llm: bool = True

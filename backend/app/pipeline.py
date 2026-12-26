@@ -56,6 +56,7 @@ def _initial_state(conversation_id: str, user_message: str, history: List[Dict[s
         retrieved_experiences=[],
         case_meta=[],
         materials=[],
+        wiki_refs=[],
         filter_note="",
         boundary_notice="",
         answer=None,
@@ -119,11 +120,16 @@ async def run_chat_stream(req: ChatRequest):
 
     # 2. Retrieval
     state = await retrieve_node(state)
+    public_wiki_refs = [
+        {k: v for k, v in w.items() if k != "prompt_digest"}
+        for w in (state.get("wiki_refs") or [])
+    ]
     yield "step", {
         **state["trace"][-1],
         "status": "done",
         "case_meta": state.get("case_meta") or [],
         "materials": state.get("materials") or [],
+        "wiki_refs": public_wiki_refs,
         "filter_note": state.get("filter_note") or "",
         "boundary_notice": state.get("boundary_notice") or "",
     }
@@ -140,6 +146,7 @@ async def run_chat_stream(req: ChatRequest):
         history=state.get("history"),
         filter_note=state.get("filter_note", ""),
         boundary_notice=state.get("boundary_notice", ""),
+        wiki_refs=state.get("wiki_refs") or [],
         audit=audit,
     ):
         chunks.append(delta)
@@ -160,6 +167,7 @@ async def run_chat_stream(req: ChatRequest):
         "diagnosis": state["diagnosis"],
         "case_meta": state.get("case_meta") or [],
         "materials": state.get("materials") or [],
+        "wiki_refs": public_wiki_refs,
         "filter_note": state.get("filter_note") or "",
         "boundary_notice": state.get("boundary_notice") or "",
         "clarify_card": audit.get("clarify_card"),

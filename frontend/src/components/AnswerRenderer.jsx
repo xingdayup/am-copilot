@@ -1,8 +1,9 @@
 import { Fragment, useMemo } from "react";
 import { mainAnswer, parseExecutiveBrief, tokenizeInline } from "../utils/parseAnswer";
 
-export default function AnswerRenderer({ text, citations, onCitationClick }) {
+export default function AnswerRenderer({ text, citations, onCitationClick, streaming = false }) {
   const { summary, blocks } = useMemo(() => parseExecutiveBrief(mainAnswer(text)), [text]);
+
   function inline(line) {
     return tokenizeInline(line).map((token, i) => {
       if (token.type === "bold") return <strong key={i}>{token.value}</strong>;
@@ -26,16 +27,51 @@ export default function AnswerRenderer({ text, citations, onCitationClick }) {
       return <Fragment key={i}>{token.value}</Fragment>;
     });
   }
+
   return (
-    <div className="answer">
+    <div className={`answer${streaming ? " is-streaming" : ""}`}>
       {summary && (
         <div className="conclusion">
           <p>{inline(summary)}</p>
         </div>
       )}
       {blocks.map((b, i) => {
-        if (b.type === "heading") return <h3 key={i}>{b.title}</h3>;
-        if (b.items)
+        if (b.type === "heading") {
+          return b.level <= 2 ? (
+            <h3 key={i} className="answer-h2">
+              {b.title}
+            </h3>
+          ) : (
+            <h4 key={i} className="answer-h3">
+              {b.title}
+            </h4>
+          );
+        }
+        if (b.type === "table") {
+          return (
+            <div key={i} className="answer-table-wrap">
+              <table className="answer-table">
+                <thead>
+                  <tr>
+                    {b.headers.map((h, j) => (
+                      <th key={j}>{inline(h)}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {b.rows.map((row, r) => (
+                    <tr key={r}>
+                      {row.map((cell, c) => (
+                        <td key={c}>{inline(cell)}</td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          );
+        }
+        if (b.items) {
           return (
             <div key={i} className="answer-list">
               {b.items.map((item, j) => (
@@ -49,24 +85,28 @@ export default function AnswerRenderer({ text, citations, onCitationClick }) {
               ))}
             </div>
           );
-        if (b.type === "quote")
+        }
+        if (b.type === "quote") {
           return (
             <blockquote key={i} className="excerpt">
               {inline(b.content)}
             </blockquote>
           );
-        if (b.content?.startsWith("“"))
+        }
+        if (b.content?.startsWith("“")) {
           return (
             <blockquote key={i} className="dialogue">
               {inline(b.content)}
             </blockquote>
           );
+        }
         return (
           <p key={i} className={b.content?.includes("________") ? "worksheet" : undefined}>
             {inline(b.content)}
           </p>
         );
       })}
+      {streaming && text && <span className="stream-caret" aria-hidden="true" />}
     </div>
   );
 }

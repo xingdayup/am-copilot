@@ -11,8 +11,9 @@ from app.config import get_settings
 from app.database import get_conn, init_db, inspect_embedding_status
 from app.ingestion import add_case_from_text, preview_case
 from app.material_index import get_materials_for_cases, search_materials, _summarize_attachments
-from app.models import ChatRequest, ChatResponse, AddCaseRequest, AddCaseResponse
+from app.models import ChatRequest, ChatResponse, AddCaseRequest, AddCaseResponse, WikiCompileRequest
 from app.pipeline import run_chat, run_chat_stream
+from app.wiki import compile_wiki, get_wiki_page, lint_wiki, list_wiki_pages, refresh_wiki_for_case
 
 
 @asynccontextmanager
@@ -49,6 +50,7 @@ def get_stats():
         enriched_cities = conn.execute("SELECT COUNT(*) FROM cases WHERE city != '' AND city IS NOT NULL").fetchone()[0]
         enriched_ranks = conn.execute("SELECT COUNT(*) FROM cases WHERE rank_current != '' AND rank_current IS NOT NULL").fetchone()[0]
         embedding = inspect_embedding_status(conn, get_settings().embedding_gateway)
+    wiki_summary = list_wiki_pages()
     return {
         "cases": cases,
         "full_text_cases": full_text_cases,
@@ -58,6 +60,8 @@ def get_stats():
         "case_material_links": links,
         "enriched_cities": enriched_cities,
         "enriched_ranks": enriched_ranks,
+        "wiki_pages": wiki_summary["all_total"],
+        "wiki_verified": wiki_summary["verified_count"],
         "embedding": embedding,
     }
 
@@ -227,4 +231,40 @@ async def add_case(req: AddCaseRequest):
         parsed = await add_case_from_text(req.raw_text)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
+    try:
+        updated_wiki = await refresh_wiki_for_case(parsed["case_id"], use_llm=False)
+        if updated_wiki:
+            parsed["wiki_updated"] = updated_wiki
+    except Exception:
+        pass
     return AddCaseResponse(case_id=parsed["case_id"], parsed=parsed)
+
+
+@app.get("/api/wiki")
+def api_list_wiki(
+    kind: Optional[str] = Query(default=None),
+    q: Optional[str] = Query(default=None),
+):
+    return list_wiki_pages(kind=kind, q=q)
+
+
+@app.get("/api/wiki/{page_id}")
+def api_get_wiki_page(page_id: str):
+    page = get_wiki_page(page_id)
+    if not page:
+        raise HTTPException(status_code=404, detail=f"未找到方法论百科页面 {page_id}")
+    return page
+
+
+@app.post("/api/wiki/lint")
+def api_lint_wiki():
+    return lint_wiki(write_back=True)
+
+
+@app.post("/api/wiki/compile")
+async def api_compile_wiki(req: WikiCompileRequest):
+    return await compile_wiki(
+        use_llm=req.use_llm,
+        force=req.force,
+        only_id=req.page_id or None,
+    )

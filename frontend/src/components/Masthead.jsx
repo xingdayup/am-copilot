@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import {
+  BookMarked,
   BookOpen,
   FilePlus2,
   Layers,
@@ -16,12 +17,14 @@ import amwayLogo from "../assets/amway-logo.png";
 
 const views = [
   ["briefing", "赋能工作台", MessageSquare],
+  ["wiki", "方法论百科", BookMarked],
   ["cases", "案例库", BookOpen],
   ["materials", "物料库", Layers],
 ];
 
 const viewTitles = {
   briefing: "赋能工作台",
+  wiki: "方法论百科",
   cases: "案例库",
   materials: "物料库",
 };

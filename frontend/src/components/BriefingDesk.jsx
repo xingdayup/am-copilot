@@ -3,6 +3,7 @@ import {
   ArrowRight,
   ArrowUp,
   ArrowUpRight,
+  BookMarked,
   BookOpen,
   Check,
   ChevronRight,
@@ -170,6 +171,14 @@ function Home({ stats, switchView, composer, send }) {
             <button type="button" onClick={() => switchView("materials")}>
               {stats.materials.toLocaleString()} 份物料
             </button>
+            {stats.wiki_pages > 0 && (
+              <>
+                <span className="knowledge-dot">·</span>
+                <button type="button" onClick={() => switchView("wiki")}>
+                  {stats.wiki_pages} 篇方法论百科
+                </button>
+              </>
+            )}
           </footer>
         )}
       </div>
@@ -184,6 +193,7 @@ function Turn({
   showSources,
   showTrace,
   read,
+  openWiki,
   streaming,
   send,
   notify,
@@ -191,9 +201,10 @@ function Turn({
 }) {
   const [copied, setCopied] = useState("");
   const citations = extractCitations(reply.text);
-  const caseMeta = reply.caseMeta || [];
   const steps = reply.trace?.steps || [];
+  const retrieveStep = steps.find((s) => s.step === "retrieve")?.detail;
   const generation = steps.find((s) => s.step === "generate")?.detail;
+  const wikiRefs = reply.wikiRefs?.length ? reply.wikiRefs : retrieveStep?.wiki_refs || [];
   const clarifyCard = reply.clarifyCard || generation?.clarify_card || null;
   const local = generation?.mode === "extractive";
   const followUps =
@@ -236,7 +247,10 @@ function Turn({
                   <i />
                 </span>
                 <span>
-                  {["正在理解问题", "正在查找相关资料", "正在整理回答"][Math.min(steps.length, 2)]}…
+                  {reply.text
+                    ? "正在回复"
+                    : ["正在理解问题", "正在查找相关资料", "正在思考回复"][Math.min(steps.length, 2)]}
+                  …
                 </span>
               </span>
             ) : (
@@ -266,7 +280,7 @@ function Turn({
             )}
           </div>
 
-          {reply.streaming && <div className="rail-progress h-[2px] mb-3" />}
+          {reply.streaming && !reply.text && <div className="rail-progress h-[2px] mb-3" />}
 
           {reply.error ? (
             <div className="turn-error" role="alert">
@@ -304,39 +318,41 @@ function Turn({
             </div>
           ) : (
             <>
-              <AnswerRenderer text={reply.text} citations={citations} onCitationClick={read} />
+              <AnswerRenderer
+                text={reply.text}
+                citations={citations}
+                onCitationClick={read}
+                streaming={reply.streaming}
+              />
 
-              {!reply.streaming && citations.length > 0 && (
-                <div className="inline-refs" aria-label="本次引用案例">
-                  {citations.map((item, idx) => {
-                    const meta = caseMeta.find((m) => m.case_id === item.caseId);
-                    const sub = [
-                      meta?.city_tier || meta?.city,
-                      meta?.rank_current,
-                      meta ? (meta.has_full_text ? "含正文" : "仅简介") : null,
-                    ]
-                      .filter(Boolean)
-                      .join(" · ");
-                    return (
+              {!reply.streaming && wikiRefs.length > 0 && openWiki && (
+                <div className="wiki-further" role="region" aria-label="延伸阅读：关联方法论百科">
+                  <div className="wiki-further-head">
+                    <BookMarked size={14} />
+                    <span>延伸阅读：关联方法论百科</span>
+                  </div>
+                  <div className="wiki-further-grid">
+                    {wikiRefs.map((w) => (
                       <button
                         type="button"
-                        key={item.caseId}
-                        className="inline-ref-row"
-                        onClick={() => read(item.caseId)}
+                        key={w.id}
+                        className="wiki-further-card"
+                        onClick={() => openWiki(w.id)}
                       >
-                        <span className="inline-ref-num">{idx + 1}</span>
-                        <span className="inline-ref-main">
-                          <strong>{meta?.title || item.leader || item.caseId}</strong>
-                          <small>
-                            {[item.leader || meta?.leader, sub || item.caseId]
-                              .filter(Boolean)
-                              .join(" · ")}
-                          </small>
+                        <div className="wiki-further-top">
+                          <span className={`wiki-kind-badge kind-${w.kind}`}>{w.kind_label || "方法论"}</span>
+                          <span className="wiki-further-meta">
+                            覆盖 {w.source_count || 0} 份原档 · {w.status === "verified" ? "已核验" : "待核实"}
+                          </span>
+                        </div>
+                        <strong className="wiki-further-title">{w.title}</strong>
+                        {w.summary && <p className="wiki-further-summary">{w.summary}</p>}
+                        <span className="wiki-further-go">
+                          阅读完整打法手册 <ArrowUpRight size={13} />
                         </span>
-                        <ChevronRight size={15} className="inline-ref-arrow" />
                       </button>
-                    );
-                  })}
+                    ))}
+                  </div>
                 </div>
               )}
             </>
@@ -402,6 +418,7 @@ export default function BriefingDesk({
   onDossierTabChange,
   activeCaseId,
   onOpenCaseReader,
+  onOpenWikiPage,
   onNotify,
   onSwitchView,
 }) {
@@ -475,6 +492,7 @@ export default function BriefingDesk({
                       onSelectBrief(m.id);
                       onOpenCaseReader(id);
                     }}
+                    openWiki={onOpenWikiPage}
                   />
                 )
             )}

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { copyText, mainAnswer, extractCitations, sourceQuotes } from "./parseAnswer.js";
+import { copyText, mainAnswer, extractCitations, parseExecutiveBrief, sourceQuotes } from "./parseAnswer.js";
 
 const ref = "[CASE000001 | 示例 | 原文]";
 const body = "> 核心结论：先确定主题。\n\n## 辅导步骤\n1. **提问**　请成员分享。 " + ref;
@@ -28,4 +28,15 @@ test("只显示当前回答选中字段和位置的原文", () => {
   ]}};
   assert.deepEqual(sourceQuotes(brief, span.case_id), [selected]);
   assert.deepEqual(sourceQuotes(brief, "CASE000002"), []);
+});
+
+test("自然对话回复支持 Markdown 对比表格且不强制结论框", () => {
+  const md = "这两位领导人的切入点很不同：\n\n| 对象 | 核心动作 |\n| --- | --- |\n| 甲 | 读书会带新 [CASE000001] |\n| 乙 | 骨干轮值 [CASE000002] |";
+  const parsed = parseExecutiveBrief(md);
+  assert.equal(parsed.summary, "");
+  assert.equal(parsed.blocks[0].type, "paragraph");
+  assert.equal(parsed.blocks[1].type, "table");
+  assert.equal(parsed.blocks[1].headers.length, 2);
+  assert.equal(parsed.blocks[1].rows.length, 2);
+  assert.equal(extractCitations(md).length, 2);
 });

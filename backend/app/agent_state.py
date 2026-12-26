@@ -11,6 +11,7 @@ class AgentState(TypedDict, total=False):
     retrieved_experiences: List[Dict[str, Any]]
     case_meta: List[Dict[str, Any]]
     materials: List[Dict[str, Any]]
+    wiki_refs: List[Dict[str, Any]]
     filter_note: str
     boundary_notice: str
     public_section: str

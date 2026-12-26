@@ -8,7 +8,7 @@ from app.config import get_settings
 from app.evidence_brief import grounded_brief
 from app.llm_client import chat_completion, chat_completion_stream
 from app.normalize import tokenize_bigrams
-from app.prompts import CHAT_PROMPT, PLAN_PROMPT, load_prompt_section
+from app.prompts import CHAT_PROMPT, PLAN_PROMPT, build_conversational_prompt, load_prompt_section
 
 
 def _tip(text, leaders):
@@ -176,13 +176,165 @@ def _model_discussion(plan, leaders, guide, query, request=""):
 
 
 _OFFLINE_CHAT_INTRO = (
-    "> 核心结论：我是 AM Copilot，面向属地战略导航顾问（AM）的智能备课与业务赋能助手。\n\n"
-    "## 我可以帮你做什么\n"
-    "1. **查一线案例**：按业务卡点、主题、城市或职级检索真实领导人案例，并附可核对的原文出处。\n"
-    "2. **找物料与方案**：检索内部活动方案、PPT、海报与产品资料线索。\n"
-    "3. **生成辅导思路**：结合真实案例帮你设计辅导 ABO 的行动步骤、沟通话术和复盘重点。\n\n"
-    "你可以直接告诉我业务场景，例如：“EM 以下的领导人怎么用读书会吸引新朋友？”或“帮我做钙片相关的推广方案”。"
+    "你好！我是 **AM Copilot**，你的安利属地备课与辅导伙伴。\n\n"
+    "平时备课或辅导 ABO 前，你可以直接找我聊这几件事：\n"
+    "- **查一线实战案例**：按业务卡点、主题、城市或职级筛选真实领导人做法，每处事实都能点开核对原档；\n"
+    "- **找物料与活动方案**：快速检索内部 PPT、海报、产品介绍和往期活动方案；\n"
+    "- **一起理辅导思路**：结合真实案例帮你打磨沟通切入点、辅导动作和复盘问题。\n\n"
+    "你想先从哪块聊起？比如直接问我“三线城市 EM 以下怎么用读书会吸引新朋友？”或者“帮我找读书会案例和配套 PPT”都可以。"
 )
+
+_CITE_ID_RE = re.compile(
+    r"(?:[\[【]\s*(CASE[A-Z0-9]+)\s*(?:[|｜]\s*[^\]】]+?)?\s*[\]】])|\b(CASE\d{4,}|CASE[A-F0-9]{8})\b",
+    re.I,
+)
+_PARTIAL_CITE_TAIL_RE = re.compile(r"(?:[\[【][^\[\]【】]{0,48}|CASE[A-Z0-9]{0,12})$", re.I)
+
+
+def _sanitize_case_citations(text: str, allowed_ids: set) -> str:
+    """Keep verified [CASE_ID] citations intact and quietly strip any ungrounded/hallucinated IDs."""
+    if not text:
+        return ""
+
+    def _replace(match):
+        cid = (match.group(1) or match.group(2) or "").strip().upper()
+        if cid in allowed_ids:
+            return match.group(0)
+        return ""
+
+    return _CITE_ID_RE.sub(_replace, text)
+
+
+def _extract_cited_ids(text: str, allowed_ids: set) -> list:
+    found = []
+    for match in _CITE_ID_RE.finditer(text or ""):
+        cid = (match.group(1) or match.group(2) or "").strip().upper()
+        if cid in allowed_ids and cid not in found:
+            found.append(cid)
+    return found
+
+
+def _build_conversational_messages(
+    diagnosis: dict,
+    experiences: list,
+    materials: list,
+    meta: dict,
+    user_message: str,
+    history: list | None,
+    filter_note: str,
+    boundary_notice: str,
+    wiki_refs: list | None,
+) -> list:
+    intent = diagnosis.get("intent") or "advise"
+    query = user_message or diagnosis.get("query") or ""
+    messages = [{"role": "system", "content": build_conversational_prompt(intent)}]
+
+    # Carry concise recent conversation turns for natural multi-turn flow
+    for turn in (history or [])[-2:]:
+        if not isinstance(turn, dict):
+            continue
+        u_msg = str(turn.get("message") or "").strip()
+        a_msg = str(turn.get("answer") or "").strip()
+        if u_msg:
+            messages.append({"role": "user", "content": u_msg[:300]})
+        if a_msg:
+            messages.append({"role": "assistant", "content": a_msg[:420]})
+
+    # Build clean context block for the current question
+    sections = [f"当前提问：{query}"]
+    if diagnosis.get("query") and diagnosis["query"].strip() != query.strip():
+        sections.append(f"结合上下文理解后的完整问题：{diagnosis['query']}")
+    if filter_note:
+        sections.append(f"本次硬条件筛选说明：{filter_note}")
+
+    if experiences:
+        ev_lines = []
+        for idx, e in enumerate(experiences[:10], 1):
+            m = meta.get(e["case_id"], {})
+            kind = "仅简介" if not e.get("has_full_text") else ("简介" if e.get("field") == "intro" else "正文")
+            profile = " · ".join(
+                s for s in [e.get("side"), m.get("city"), m.get("city_tier"), m.get("rank_current")] if s
+            )
+            head = f"{idx}. [{e['case_id']}] {e.get('leader') or '未署名'}（{kind}"
+            if profile:
+                head += f" · {profile}"
+            head += f"）《{m.get('title') or e['case_id']}》"
+            ev_lines.append(f"{head}\n   原档摘录：{e['evidence_quote']}")
+        sections.append("【原档证据（事实与引用必须严格基于此，不可编造新编号）】\n" + "\n".join(ev_lines))
+
+    if materials:
+        mat_lines = []
+        for idx, item in enumerate(materials[:4], 1):
+            atts = [a.get("name") for a in item.get("attachments") or [] if a.get("name")][:3]
+            line = f"{idx}. [CMS {item['article_id']}] 《{item['material_title']}》"
+            if item.get("snippet"):
+                line += f"\n   摘录：{item['snippet']}"
+            if atts:
+                line += f"\n   附件线索：{'、'.join(atts)}"
+            if item.get("requested_format") and not item.get("format_match"):
+                line += "\n   备注：暂未核实所需文件格式，仅作同主题参考"
+            mat_lines.append(line)
+        sections.append("【内部物料线索（CMS）】\n" + "\n".join(mat_lines))
+
+    if wiki_refs and intent in ("advise", "topic"):
+        wiki_lines = []
+        for w in wiki_refs[:2]:
+            digest = (w.get("prompt_digest") or "").strip()
+            if digest:
+                wiki_lines.append(f"- 《{w.get('title', '')}》：{w.get('summary', '')}\n{digest}")
+        if wiki_lines:
+            sections.append(
+                "【方法论百科参考（仅用于拓展全局辅导框架，不可把其中未出现在上方原档证据里的编号当成本次引用）】\n"
+                + "\n\n".join(wiki_lines)
+            )
+
+    if boundary_notice:
+        sections.append(f"【使用与时效提醒】\n{boundary_notice}")
+
+    messages.append({"role": "user", "content": "\n\n".join(sections)})
+    return messages
+
+
+def _finalize_conversational_audit(
+    full_text: str,
+    intent: str,
+    experiences: list,
+    materials: list,
+    wiki_refs: list | None,
+    audit: dict,
+) -> None:
+    allowed_ids = {e["case_id"].upper() for e in experiences}
+    cited_ids = _extract_cited_ids(full_text, allowed_ids)
+    selected_spans = [
+        {k: e[k] for k in ("case_id", "field", "offset", "leader")}
+        for e in experiences
+        if e["case_id"].upper() in cited_ids
+    ]
+    if not selected_spans and experiences and intent != "material":
+        selected_spans = [{k: e[k] for k in ("case_id", "field", "offset", "leader")} for e in experiences[:4]]
+    audit["mode"] = "model_conversational"
+    audit["selected"] = selected_spans
+    if materials:
+        audit["material_ids"] = [m["id"] for m in materials[:3]]
+    if wiki_refs:
+        audit["wiki_ids"] = [w["id"] for w in wiki_refs[:2] if w.get("id")]
+    if intent in ("advise", "topic") and (experiences or wiki_refs):
+        audit["coaching"] = "conversational"
+
+
+def _human_no_match_reply(filter_note: str, boundary_notice: str) -> str:
+    extra = f"\n\n{boundary_notice}" if boundary_notice else ""
+    if filter_note:
+        return (
+            f"{filter_note}目前在这个条件下暂未找到完全匹配的直接案例。\n\n"
+            "如果你想先找思路，可以告诉我把职级或城市范围稍微放宽一点，或者换一个更具体的业务主题，我马上再帮你筛一遍。"
+            + extra
+        )
+    return (
+        "我在现有资料库里找了一圈，暂未找到直接相关的案例或物料。\n\n"
+        "你可以试试补充领导人全名、换个更口语的说法，或者直接告诉我你明天要解决的具体场景，我们一起换个方向找找看。"
+        + extra
+    )
 
 
 async def _render_chat_reply(query: str, audit: dict) -> str:
@@ -223,7 +375,7 @@ def _render_person_shortcut(query: str, experiences: list, meta: dict, audit: di
     return None
 
 
-async def _request_model_plan(query: str, intent: str, primary: list, audit: dict) -> dict:
+async def _request_model_plan(query: str, intent: str, primary: list, audit: dict, wiki_refs=None) -> dict:
     inputs = (
         [
             dict(i=i, name=m["material_title"], quotes=[q["text"] for q in m["quotes"]],
@@ -243,10 +395,20 @@ async def _request_model_plan(query: str, intent: str, primary: list, audit: dic
     try:
         scene_prompt = load_prompt_section(intent)
         audit["prompt_section"] = intent
+        user_payload = {"question": query, "intent": intent, "evidence": inputs}
+        if intent in ("advise", "topic") and wiki_refs:
+            notes = [
+                {"title": w.get("title", ""), "summary": w.get("summary", ""), "digest": w.get("prompt_digest", "")}
+                for w in wiki_refs[:2]
+                if w.get("prompt_digest")
+            ]
+            if notes:
+                user_payload["methodology_notes"] = notes
+                audit["wiki_ids"] = [w["id"] for w in wiki_refs[:2] if w.get("id")]
         raw = await chat_completion(
             [
                 {"role": "system", "content": scene_prompt},
-                {"role": "user", "content": json.dumps({"question": query, "intent": intent, "evidence": inputs}, ensure_ascii=False)},
+                {"role": "user", "content": json.dumps(user_payload, ensure_ascii=False)},
             ],
             json_mode=True,
             temperature=0,
@@ -408,9 +570,9 @@ def _render_case_answer(diagnosis, experiences, materials, meta, plan, indices, 
                 lines.append("## 可借鉴的做法")
                 lines.extend(f"- {idea} {_ref(source)}" for idea, source in ideas[:2])
             elif specific:
-                lines.append("目前没有提炼出可直接对应的操作细节。以下为辅导建议，不能据此认定当事人采用了这些做法。")
+                lines.append("原档里暂时没有展开写具体操作细节，下面先给你几条通用的辅导切入思路（注：这部分是顾问建议，不代表原档当事人采用过这些步骤）：")
             elif audit["mode"] == "model_selection":
-                lines.append("原档摘录未提供足够的操作细节，以下是可供讨论的辅导思路。")
+                lines.append("这几段原档摘录里的实操细节不算特别全，下面结合常见经验给你理了一套可讨论的辅导思路：")
         if custom_discussion:
             lines.extend(custom_discussion)
             audit["coaching"] = "model_plan"
@@ -423,7 +585,7 @@ def _render_case_answer(diagnosis, experiences, materials, meta, plan, indices, 
         elif not chosen:
             summary = "没有检索到可直接引用的案例依据。"
         elif not bodies and actionable(query):
-            summary = "仅找到简介，暂时无法确认实际操作过程。请补充案例正文，或换一个主题继续查找。"
+            summary = "库里目前只收录了相关案例的仅简介内容，暂时没有完整正文，先把能确认的背景整理给你；如果想看具体落地步骤，可以换一个有完整正文的同主题案例继续找。"
         elif gap and audit["mode"] == "model_selection":
             summary = "以下是相近档案中的可核实片段，尚不足以确认问题中的全部条件。"
         else:
@@ -453,7 +615,7 @@ def _render_case_answer(diagnosis, experiences, materials, meta, plan, indices, 
 
 
 async def generate_answer(diagnosis, experiences, materials, case_meta=None, user_message="", history=None,
-                          filter_note="", boundary_notice="", audit=None):
+                          filter_note="", boundary_notice="", wiki_refs=None, audit=None):
     if audit is None:
         audit = {}
     audit.update(mode="rules", selected=[], material_ids=[])
@@ -462,7 +624,7 @@ async def generate_answer(diagnosis, experiences, materials, case_meta=None, use
     hf = diagnosis["hard_filters"]
 
     if hf.get("is_live_activity") or ("读取暂时失败" in boundary_notice and not experiences):
-        return "> 核心结论：" + boundary_notice
+        return boundary_notice
     if intent == "chat":
         return await _render_chat_reply(query, audit)
     if intent == "vague":
@@ -470,7 +632,7 @@ async def generate_answer(diagnosis, experiences, materials, case_meta=None, use
         audit["clarify_card"] = card
         return render_clarify_markdown(card)
     if not experiences and not materials:
-        return "> 核心结论：" + filter_note + "未找到可核实的直接资料。请补充对象全名、主题或放宽条件后重试。" + boundary_notice
+        return _human_no_match_reply(filter_note, boundary_notice)
 
     meta = {c["case_id"]: c for c in case_meta or []}
     if intent == "person":
@@ -479,9 +641,63 @@ async def generate_answer(diagnosis, experiences, materials, case_meta=None, use
             return shortcut
 
     primary = materials if intent == "material" else experiences
-    plan = await _request_model_plan(query, intent, primary, audit)
-    indices = list(dict.fromkeys(i for i in plan.get("selected", []) if type(i) is int and 0 <= i < len(primary)))
-    gap = not indices or plan.get("gap", False)
+    # Online natural conversational mode (non-streaming path, matching streaming UX)
+    if get_settings().online and primary:
+        messages = _build_conversational_messages(
+            diagnosis, experiences, materials, meta,
+            user_message=user_message, history=history,
+            filter_note=filter_note, boundary_notice=boundary_notice, wiki_refs=wiki_refs,
+        )
+        try:
+            raw = await chat_completion(messages, json_mode=False, temperature=0.45)
+            text = (raw or "").strip()
+            # Keep backwards-compatibility if caller/test returns a legacy JSON selection plan
+            if text.startswith("{"):
+                try:
+                    plan = json.loads(text)
+                    if isinstance(plan, dict) and isinstance(plan.get("selected"), list):
+                        audit["mode"] = "model_selection"
+                        indices = list(dict.fromkeys(
+                            i for i in plan.get("selected", []) if type(i) is int and 0 <= i < len(primary)
+                        ))
+                        gap = not indices or plan.get("gap", False)
+                        audit["gap"] = bool(gap)
+                        if intent == "material":
+                            return _render_material_answer(query, materials, plan, indices, gap, boundary_notice, audit)
+                        return _render_case_answer(
+                            diagnosis, experiences, materials, meta, plan, indices, gap,
+                            user_message, filter_note, boundary_notice, audit,
+                        )
+                except ValueError:
+                    pass
+            if text:
+                allowed_ids = {e["case_id"].upper() for e in experiences}
+                cleaned = _sanitize_case_citations(text, allowed_ids).strip()
+                if cleaned:
+                    _finalize_conversational_audit(cleaned, intent, experiences, materials, wiki_refs, audit)
+                    return cleaned
+        except (ValueError, KeyError):
+            plan = await _request_model_plan(query, intent, primary, audit, wiki_refs=wiki_refs)
+            if plan:
+                indices = list(dict.fromkeys(
+                    i for i in plan.get("selected", []) if type(i) is int and 0 <= i < len(primary)
+                ))
+                gap = not indices or plan.get("gap", False)
+                audit["gap"] = bool(gap)
+                if intent == "material":
+                    return _render_material_answer(query, materials, plan, indices, gap, boundary_notice, audit)
+                return _render_case_answer(
+                    diagnosis, experiences, materials, meta, plan, indices, gap,
+                    user_message, filter_note, boundary_notice, audit,
+                )
+        except Exception as exc:
+            audit.update(mode="extractive", reason=type(exc).__name__)
+
+    plan = {}
+    if not audit.get("reason"):
+        audit.update(mode="extractive", reason="offline" if primary else "no_cases")
+    indices = []
+    gap = True
     audit["gap"] = bool(gap)
 
     if intent == "material":
@@ -493,17 +709,21 @@ async def generate_answer(diagnosis, experiences, materials, case_meta=None, use
 
 
 async def generate_answer_stream(diagnosis, experiences, materials, case_meta=None, user_message="", history=None,
-                                 filter_note="", boundary_notice="", audit=None):
+                                 filter_note="", boundary_notice="", wiki_refs=None, audit=None):
     if audit is None:
         audit = {}
-    if diagnosis.get("intent") == "chat" and get_settings().online:
-        query = diagnosis.get("query") or user_message
+    intent = diagnosis.get("intent") or "advise"
+    query = diagnosis.get("query") or user_message
+    hf = diagnosis.get("hard_filters") or {}
+
+    # True token-by-token streaming for chitchat
+    if intent == "chat" and get_settings().online:
         audit.update(mode="rules", selected=[], material_ids=[])
         emitted = False
         try:
             async for delta in chat_completion_stream(
                 [{"role": "system", "content": CHAT_PROMPT}, {"role": "user", "content": query}],
-                temperature=0.4,
+                temperature=0.45,
             ):
                 if delta:
                     emitted = True
@@ -515,11 +735,64 @@ async def generate_answer_stream(diagnosis, experiences, materials, case_meta=No
             audit["reason"] = type(exc).__name__
             if emitted:
                 return
-    # Buffer structured evidence-backed plans before displaying any part of the answer.
+
+    # True token-by-token conversational streaming for real online knowledge queries
+    meta = {c["case_id"]: c for c in case_meta or []}
+    can_stream_conv = (
+        get_settings().online
+        and intent in ("person", "compare", "topic", "advise", "material")
+        and not hf.get("is_live_activity")
+        and bool(experiences or materials)
+        and not (intent == "person" and _render_person_shortcut(query, experiences, meta, {}) is not None)
+    )
+    if can_stream_conv:
+        audit.update(mode="rules", selected=[], material_ids=[])
+        messages = _build_conversational_messages(
+            diagnosis, experiences, materials, meta,
+            user_message=user_message, history=history,
+            filter_note=filter_note, boundary_notice=boundary_notice, wiki_refs=wiki_refs,
+        )
+        allowed_ids = {e["case_id"].upper() for e in experiences}
+        pending = ""
+        emitted_parts = []
+        try:
+            async for delta in chat_completion_stream(messages, temperature=0.45):
+                if not delta:
+                    continue
+                pending += delta
+                tail = _PARTIAL_CITE_TAIL_RE.search(pending)
+                if tail:
+                    flush_raw = pending[: tail.start()]
+                    pending = pending[tail.start():]
+                else:
+                    flush_raw = pending
+                    pending = ""
+                if flush_raw:
+                    safe_chunk = _sanitize_case_citations(flush_raw, allowed_ids)
+                    if safe_chunk:
+                        emitted_parts.append(safe_chunk)
+                        yield safe_chunk
+            if pending:
+                safe_tail = _sanitize_case_citations(pending, allowed_ids)
+                if safe_tail:
+                    emitted_parts.append(safe_tail)
+                    yield safe_tail
+            full_text = "".join(emitted_parts).strip()
+            if full_text:
+                _finalize_conversational_audit(full_text, intent, experiences, materials, wiki_refs, audit)
+                return
+        except Exception as exc:
+            audit["reason"] = type(exc).__name__
+            if emitted_parts:
+                full_text = "".join(emitted_parts).strip()
+                _finalize_conversational_audit(full_text, intent, experiences, materials, wiki_refs, audit)
+                return
+
+    # Offline / deterministic fallback (clarify cards, live-activity boundary, zero-match, offline demo)
     answer = await generate_answer(
         diagnosis, experiences, materials, case_meta,
         user_message=user_message, history=history,
-        filter_note=filter_note, boundary_notice=boundary_notice, audit=audit,
+        filter_note=filter_note, boundary_notice=boundary_notice, wiki_refs=wiki_refs, audit=audit,
     )
     for line in answer.splitlines(keepends=True):
         yield line

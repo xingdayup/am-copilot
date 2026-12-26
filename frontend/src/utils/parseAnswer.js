@@ -163,6 +163,30 @@ export function parseExecutiveBrief(text) {
       continue;
     }
 
+    if (trimmed.startsWith("|")) {
+      const tableLines = [];
+      while (i < bodyLines.length && bodyLines[i].trim().startsWith("|")) {
+        tableLines.push(bodyLines[i].trim());
+        i += 1;
+      }
+      const parseRow = (row) =>
+        row
+          .replace(/^\||\|$/g, "")
+          .split("|")
+          .map((cell) => cell.trim());
+      if (tableLines.length >= 2) {
+        const headers = parseRow(tableLines[0]);
+        const rows = tableLines
+          .slice(1)
+          .filter((r) => !/^[:\-\s|]+$/.test(r))
+          .map(parseRow);
+        blocks.push({ type: "table", headers, rows });
+        continue;
+      }
+      blocks.push({ type: "paragraph", content: tableLines.join("\n") });
+      continue;
+    }
+
     if (trimmed.startsWith(">")) {
       const qLines = [];
       while (i < bodyLines.length && bodyLines[i].trim().startsWith(">")) {
@@ -250,6 +274,7 @@ export function parseExecutiveBrief(text) {
         /^[-*•]\s+/.test(next) ||
         /^\d+[.、)]\s+/.test(next) ||
         /^>/.test(next) ||
+        next.startsWith("|") ||
         /^([-*_]){3,}$/.test(next) ||
         /^\*\*[^*]{2,36}\*\*[：:]?$/.test(next) ||
         /^(?:\*\*)?(?:原文依据|出处)(?:\*\*)?[：:]/.test(next)

@@ -3,6 +3,7 @@ import Masthead from "./components/Masthead";
 import BriefingDesk from "./components/BriefingDesk";
 import CaseArchiveView from "./components/CaseArchiveView";
 import MaterialLibraryView from "./components/MaterialLibraryView";
+import WikiLibraryView from "./components/WikiLibraryView";
 import AddCaseDrawer from "./components/AddCaseDrawer";
 import Toast from "./components/Toast";
 import { addCase, fetchCases, fetchStats, sendChatStream } from "./api";
@@ -39,7 +40,8 @@ function loadInitialSessions() {
 }
 
 export default function App({ username, onLogout }) {
-  const [activeView, setActiveView] = useState("briefing"); // briefing | cases | materials
+  const [activeView, setActiveView] = useState("briefing"); // briefing | wiki | cases | materials
+  const [activeWikiId, setActiveWikiId] = useState(null);
   const [stats, setStats] = useState(null);
   const [sessions, setSessions] = useState(loadInitialSessions);
   const [activeSessionId, setActiveSessionId] = useState(null);
@@ -206,6 +208,7 @@ export default function App({ username, onLogout }) {
           trace: { steps: [] },
           caseMeta: [],
           materials: [],
+          wikiRefs: [],
           filterNote: "",
           boundaryNotice: "",
           clarifyCard: null,
@@ -236,6 +239,7 @@ export default function App({ username, onLogout }) {
             ...m,
             caseMeta: payload.case_meta ?? m.caseMeta,
             materials: payload.materials ?? m.materials,
+            wikiRefs: payload.wiki_refs ?? m.wikiRefs,
             filterNote: payload.filter_note ?? m.filterNote,
             boundaryNotice: payload.boundary_notice ?? m.boundaryNotice,
             clarifyCard: payload.clarify_card ?? m.clarifyCard,
@@ -261,6 +265,7 @@ export default function App({ username, onLogout }) {
             finishedAt: Date.now(),
             caseMeta: payload.case_meta ?? m.caseMeta,
             materials: payload.materials ?? m.materials,
+            wikiRefs: payload.wiki_refs ?? m.wikiRefs,
             filterNote: payload.filter_note ?? m.filterNote,
             boundaryNotice: payload.boundary_notice ?? m.boundaryNotice,
             clarifyCard: payload.clarify_card ?? m.clarifyCard,
@@ -311,6 +316,11 @@ export default function App({ username, onLogout }) {
     setActiveCaseId(caseId);
     setDossierTab("reader");
     setDossierOpen(true);
+  }
+
+  function handleOpenWikiPage(pageId) {
+    setActiveWikiId(pageId);
+    setActiveView("wiki");
   }
 
   const isHome = activeView === "briefing" && (activeSession?.messages || []).length === 0;
@@ -366,8 +376,19 @@ export default function App({ username, onLogout }) {
             onDossierTabChange={setDossierTab}
             activeCaseId={activeCaseId}
             onOpenCaseReader={handleOpenCaseReader}
+            onOpenWikiPage={handleOpenWikiPage}
             onNotify={notify}
             onSwitchView={setActiveView}
+          />
+        )}
+
+        {activeView === "wiki" && (
+          <WikiLibraryView
+            initialPageId={activeWikiId}
+            onClearInitialPage={() => setActiveWikiId(null)}
+            onAskAboutWiki={(q) => handleSend(q)}
+            onNotify={notify}
+            onStatsChange={refreshStats}
           />
         )}
 

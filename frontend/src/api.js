@@ -155,3 +155,36 @@ export async function addCase(rawText) {
   });
   return parseJsonOrThrow(res, "入库失败");
 }
+
+export async function fetchWikiPages(params = {}) {
+  const sp = new URLSearchParams();
+  Object.entries(params).forEach(([k, v]) => {
+    if (v !== undefined && v !== null && v !== "") sp.set(k, String(v));
+  });
+  const qs = sp.toString();
+  const res = await businessRequest(`${API_BASE}/wiki${qs ? `?${qs}` : ""}`);
+  return parseJsonOrThrow(res, "加载方法论百科失败");
+}
+
+export async function fetchWikiPage(pageId) {
+  const res = await businessRequest(`${API_BASE}/wiki/${encodeURIComponent(pageId)}`);
+  return parseJsonOrThrow(res, "读取百科页面失败");
+}
+
+export async function lintWiki() {
+  const res = await businessRequest(`${API_BASE}/wiki/lint`, { method: "POST" });
+  return parseJsonOrThrow(res, "百科核验失败");
+}
+
+export async function compileWiki(options = {}) {
+  const res = await businessRequest(`${API_BASE}/wiki/compile`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      page_id: options.pageId || null,
+      force: Boolean(options.force),
+      use_llm: options.useLlm !== false,
+    }),
+  });
+  return parseJsonOrThrow(res, "百科编译失败");
+}

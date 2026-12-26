@@ -400,18 +400,18 @@ async def retrieve_cases(plan, log):
     note = ""
     if constraints:
         desc = "、".join(constraints.values())
-        note = f"已按{desc}筛选。仅采用档案明确标注的职级和城市，未放宽条件。"
+        note = f"已按「{desc}」严格筛选（只采信档案中明确标注的职级与城市，未擅自放宽条件）。"
     event = re.search(r"工作坊|研讨会|分享会", query)
     if people and event and not any(
             event[0] in ((r["title"] or "") + (r["intro"] or "")) for _,r,_,_ in picked):
-        note += "未能核实指定场次，以下只按人物检索相关档案，不能据此判断本地差距。"
+        note += "暂未在库里核实到指定场次，下面先按人物帮你梳理相关档案。"
     if requested_groups:
         uncovered = [group for group in requested_groups if not any(e["side"] == group for e in evidence)]
         if uncovered:
-            note += "没有找到足以说明" + "、".join(uncovered) + "具体做法的独立片段。"
+            note += "库里暂时没有找到足以说明「" + "、".join(uncovered) + "」具体做法的独立片段。"
     if missing:
-        note += "未能唯一确认" + "、".join(missing) + "。请补充完整姓名或所在城市。"
+        note += "库里目前未能唯一确认「" + "、".join(missing) + "」的档案，方便的话可以补充完整姓名或所在城市。"
         if ambiguous:
-            note += "同姓候选有" + "、".join(ambiguous[:5]) + "。"
+            note += "同姓的领导人有：" + "、".join(ambiguous[:5]) + "，你指的可能是哪一位？"
     return meta, evidence, note, degraded
 
