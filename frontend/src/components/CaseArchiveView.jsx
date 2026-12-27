@@ -12,17 +12,7 @@ import {
 import { fetchCaseDetail, fetchCases, fetchTopics } from "../api";
 import { DOC_TYPE_LABELS } from "../data/presets";
 import CaseTextView from "./CaseTextView";
-
-const DOC_FILTERS = [
-  { id: "", label: "全部类型" },
-  { id: "am_report", label: "AM 赋能报告" },
-  { id: "abo_report", label: "ABO 实践报告" },
-  { id: "video_qa", label: "视频问答" },
-  { id: "intro_only", label: "仅简介档案" },
-  { id: "ppt", label: "PPT 转写" },
-  { id: "other", label: "合集" },
-  { id: "catalog", label: "目录" },
-];
+import TopicSelect from "./TopicSelect";
 
 export default function CaseArchiveView({ onAskAboutCase, onOpenAddCase }) {
   const [reading, setReading] = useState(false);
@@ -33,8 +23,6 @@ export default function CaseArchiveView({ onAskAboutCase, onOpenAddCase }) {
     fetchTopics().then(setTopics).catch(() => setTopics([]));
   }, []);
   const [query, setQuery] = useState("");
-  const [docType, setDocType] = useState("");
-  const [onlyWithExp, setOnlyWithExp] = useState(false);
   const [items, setItems] = useState([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -48,8 +36,6 @@ export default function CaseArchiveView({ onAskAboutCase, onOpenAddCase }) {
       setLoading(true);
       fetchCases({
         q: query.trim() || undefined,
-        doc_type: docType || undefined,
-        only_with_experiences: onlyWithExp ? "true" : undefined,
         limit: 40,
         offset: page * 40,
         topic,
@@ -58,7 +44,8 @@ export default function CaseArchiveView({ onAskAboutCase, onOpenAddCase }) {
           if (cancelled) return;
           setItems(res.items || []);
           setTotal(res.total || 0);
-          setSelectedId(res.items?.[0]?.id || null);
+          setSelectedId(null);
+          setReading(false);
         })
         .catch(() => {
           if (!cancelled) setItems([]);
@@ -72,7 +59,7 @@ export default function CaseArchiveView({ onAskAboutCase, onOpenAddCase }) {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [query, docType, onlyWithExp, page, topic]);
+  }, [query, page, topic]);
 
   useEffect(() => {
     if (!selectedId) {
@@ -99,99 +86,69 @@ export default function CaseArchiveView({ onAskAboutCase, onOpenAddCase }) {
   return (
     <div className="h-full flex min-h-0 w-full" style={{ background: "var(--bg)" }}>
       {/* Left: Card-based Case Directory */}
-      <div className="flex-1 min-w-0 flex flex-col h-full">
-        <div
-          className="px-5 sm:px-8 pt-6 pb-4 space-y-4 shrink-0"
-          style={{
-            background: "var(--bg)",
-            borderBottom: "1px solid var(--line)",
-          }}
-        >
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-baseline gap-3">
-              <h1
-                className="font-serif-display text-[24px] font-bold tracking-tight"
-                style={{ color: "var(--ink)" }}
-              >
-                案例库
-              </h1>
-              <span className="am-page-tag">共 {total.toLocaleString()} 篇案例</span>
+      <div className={`${reading ? "hidden" : "flex"} flex-1 min-w-0 flex-col h-full`}>
+        <div className="px-5 sm:px-8 pt-6 pb-4 shrink-0" style={{ background: "var(--bg)" }}>
+          <div className="max-w-[1120px] mx-auto space-y-4">
+          <div className="flex items-baseline gap-3">
+            <h1
+              className="font-serif-display text-[24px] font-bold tracking-tight"
+              style={{ color: "var(--ink)" }}
+            >
+              案例库
+            </h1>
+            <span className="am-page-tag">共 {total.toLocaleString()} 篇</span>
+          </div>
+
+          <div className="flex items-center justify-between gap-8">
+            <div className="flex items-center gap-3 flex-1 min-w-0">
+              <div className="am-search-pill flex-1 min-w-0">
+                <Search size={15} style={{ color: "var(--ink-3)" }} />
+                <input
+                  type="text"
+                  value={query}
+                  onChange={(e) => {
+                    setQuery(e.target.value);
+                    setPage(0);
+                  }}
+                  placeholder="搜索案例编号、标题、领导人姓名或城市…"
+                  className="flex-1 min-w-0 bg-transparent border-0 outline-none text-[14px]"
+                  style={{ color: "var(--ink)" }}
+                />
+              </div>
+
+              <TopicSelect
+                ariaLabel="按经验主题筛选"
+                value={topic}
+                onChange={(v) => {
+                  setTopic(v);
+                  setPage(0);
+                }}
+                options={[
+                  { value: "", label: "全部主题" },
+                  ...topics.map((t) => ({ value: t.topic, label: `${t.topic} · ${t.count} 篇` })),
+                ]}
+              />
             </div>
+
             {onOpenAddCase && (
-              <button type="button" className="am-btn-primary" onClick={onOpenAddCase}>
+              <button
+                type="button"
+                className="am-btn-primary shrink-0"
+                style={{ height: "42px" }}
+                onClick={onOpenAddCase}
+              >
                 <Plus size={15} />
                 <span>新增案例</span>
               </button>
             )}
           </div>
 
-          <div className="flex flex-wrap items-center gap-3">
-            <div className="am-search-pill flex-1 min-w-[240px]">
-              <Search size={15} style={{ color: "var(--ink-3)" }} />
-              <input
-                type="text"
-                value={query}
-                onChange={(e) => {
-                  setQuery(e.target.value);
-                  setPage(0);
-                }}
-                placeholder="搜索案例编号、标题、领导人姓名或城市…"
-                className="flex-1 bg-transparent border-0 outline-none text-[14px]"
-                style={{ color: "var(--ink)" }}
-              />
-            </div>
-
-            <select
-              aria-label="按经验主题筛选"
-              value={topic}
-              onChange={(e) => {
-                setTopic(e.target.value);
-                setPage(0);
-              }}
-              className="am-select-pill"
-            >
-              <option value="">全部经验主题</option>
-              {topics.map((t) => (
-                <option key={t.topic} value={t.topic}>
-                  {t.topic} · {t.count} 篇
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div className="flex items-center gap-2 flex-wrap">
-            {DOC_FILTERS.map((f) => {
-              const active = docType === f.id;
-              return (
-                <button
-                  key={f.id || "all"}
-                  type="button"
-                  onClick={() => {
-                    setDocType(f.id);
-                    setPage(0);
-                  }}
-                  className={`am-filter-chip${active ? " active" : ""}`}
-                >
-                  {f.label}
-                </button>
-              );
-            })}
-
-            <button
-              type="button"
-              onClick={() => {
-                setOnlyWithExp((v) => !v);
-                setPage(0);
-              }}
-              className={`am-filter-chip${onlyWithExp ? " soft-active" : ""}`}
-            >
-              仅看有摘录或经验
-            </button>
           </div>
         </div>
 
         {/* Cards List */}
-        <div className="flex-1 min-h-0 overflow-y-auto px-5 sm:px-8 py-5">
+        <div className="flex-1 min-h-0 overflow-y-auto px-5 sm:px-8 py-6">
+          <div className="max-w-[1120px] mx-auto">
           {loading ? (
             <div className="flex items-center gap-2.5 py-8 text-[13.5px]" style={{ color: "var(--ink-3)" }}>
               <span className="am-spinner" aria-hidden="true">
@@ -262,25 +219,27 @@ export default function CaseArchiveView({ onAskAboutCase, onOpenAddCase }) {
                       </div>
                     </div>
 
-                    <div
-                      className="flex items-center justify-between gap-2 pt-2.5 text-[12px]"
-                      style={{ borderTop: "1px solid var(--line)", color: "var(--ink-3)" }}
-                    >
-                      <span>{item.has_full_text ? "含完整正文" : "仅案例简介"}</span>
-                      <div className="flex items-center gap-2 font-mono text-[11.5px]">
-                        {item.exp_count > 0 && (
-                          <span style={{ color: "var(--accent-hover)" }}>{item.exp_count} 条经验</span>
-                        )}
-                        {item.material_count > 0 && (
-                          <span>{item.material_count} 物料</span>
-                        )}
+                    {(item.exp_count > 0 || item.material_count > 0) && (
+                      <div
+                        className="flex items-center justify-end gap-2 pt-2.5 text-[12px]"
+                        style={{ borderTop: "1px solid var(--line)", color: "var(--ink-3)" }}
+                      >
+                        <div className="flex items-center gap-2 font-mono text-[11.5px]">
+                          {item.exp_count > 0 && (
+                            <span style={{ color: "var(--accent-hover)" }}>{item.exp_count} 条经验</span>
+                          )}
+                          {item.material_count > 0 && (
+                            <span>{item.material_count} 物料</span>
+                          )}
+                        </div>
                       </div>
-                    </div>
+                    )}
                   </button>
                 );
               })}
             </div>
           )}
+          </div>
         </div>
 
         {total > 40 && (
@@ -311,25 +270,32 @@ export default function CaseArchiveView({ onAskAboutCase, onOpenAddCase }) {
         )}
       </div>
 
-      {/* Right: Persistent Case Detail Reader */}
+      {/* Full-page Case Detail Reader (only when a card is clicked) */}
       <aside
-        className={`${reading ? "fixed inset-0 z-40 flex w-full" : "hidden"} lg:static lg:flex lg:w-[400px] xl:w-[430px] shrink-0 flex-col h-full`}
-        style={{
-          background: "var(--surface)",
-          borderLeft: "1px solid var(--line)",
-        }}
+        className={`${reading ? "flex flex-1 min-w-0" : "hidden"} flex-col h-full`}
+        style={{ background: "var(--bg)" }}
       >
-        <button
-          type="button"
-          className="lg:hidden px-5 py-3.5 text-left text-[13.5px] font-semibold"
-          style={{ borderBottom: "1px solid var(--line)", color: "var(--accent)" }}
-          onClick={() => setReading(false)}
+        <div
+          className="px-5 sm:px-8 shrink-0"
+          style={{ borderBottom: "1px solid var(--line)" }}
         >
-          ← 返回案例库
-        </button>
+          <div className="max-w-[1120px] mx-auto">
+            <button
+              type="button"
+              className="py-3.5 text-left text-[13.5px] font-semibold"
+              style={{ color: "var(--accent)" }}
+              onClick={() => {
+                setReading(false);
+                setSelectedId(null);
+              }}
+            >
+              ← 返回案例库
+            </button>
+          </div>
+        </div>
 
         {detailLoading ? (
-          <div className="p-6 flex items-center gap-2 text-[13px]" style={{ color: "var(--ink-3)" }}>
+          <div className="px-5 sm:px-8 py-6 flex items-center gap-2 text-[13px]" style={{ color: "var(--ink-3)" }}>
             <span className="am-spinner" aria-hidden="true">
               <i />
               <i />
@@ -338,11 +304,12 @@ export default function CaseArchiveView({ onAskAboutCase, onOpenAddCase }) {
             <span>正在载入案例详情…</span>
           </div>
         ) : !detail ? (
-          <div className="p-8 text-[13.5px]" style={{ color: "var(--ink-3)" }}>
+          <div className="px-5 sm:px-8 py-8 text-[13.5px]" style={{ color: "var(--ink-3)" }}>
             从左侧选择任意一篇案例，即可查阅结构化经验与完整正文。
           </div>
         ) : (
-          <div className="flex-1 min-h-0 overflow-y-auto p-6 space-y-5 animate-fade-in">
+          <div className="flex-1 min-h-0 overflow-y-auto px-5 sm:px-8 py-6">
+            <div className="max-w-[1120px] mx-auto space-y-5 animate-fade-in">
             <div className="space-y-3 pb-4" style={{ borderBottom: "1px solid var(--line)" }}>
               <div className="flex items-center justify-between gap-2">
                 <span className="font-mono text-[12px]" style={{ color: "var(--ink-3)" }}>
@@ -461,6 +428,7 @@ export default function CaseArchiveView({ onAskAboutCase, onOpenAddCase }) {
               >
                 <CaseTextView content={detail.content || detail.intro || ""} />
               </div>
+            </div>
             </div>
           </div>
         )}

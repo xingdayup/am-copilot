@@ -79,7 +79,35 @@ export function tokenizeInline(line) {
   if (lastIndex < line.length) {
     tokens.push({ type: "text", value: line.slice(lastIndex) });
   }
-  return tokens;
+
+  // LLM often wraps case IDs in backticks or bold inside Markdown tables;
+  // keep those citations clickable instead of swallowing them as code/bold.
+  const unwrapped = tokens.flatMap((token) => {
+    if (token.type !== "bold" && token.type !== "code") return [token];
+    const inner = tokenizeInline(token.value);
+    if (!inner.some((t) => t.type === "citation")) return [token];
+    return inner.map((t) => (t.type === "citation" ? t : { type: "text", value: t.value }));
+  });
+
+  return stripCitationBrackets(unwrapped);
+}
+
+const BRACKET_PAIRS = { "(": ")", "（": "）", "[": "]", "【": "】" };
+
+/** Drop paired parentheses/brackets directly wrapping a citation so it reads as a bare number. */
+export function stripCitationBrackets(tokens) {
+  const out = [...tokens];
+  for (let i = 1; i < out.length - 1; i += 1) {
+    if (out[i].type !== "citation") continue;
+    const prev = out[i - 1];
+    const next = out[i + 1];
+    if (prev.type !== "text" || next.type !== "text") continue;
+    const open = Object.keys(BRACKET_PAIRS).find((k) => prev.value.endsWith(k));
+    if (!open || !next.value.startsWith(BRACKET_PAIRS[open])) continue;
+    out[i - 1] = { ...prev, value: prev.value.slice(0, -1) };
+    out[i + 1] = { ...next, value: next.value.slice(1) };
+  }
+  return out.filter((t) => t.type === "citation" || t.value !== "");
 }
 
 /**

@@ -7,11 +7,8 @@ import {
   CheckCircle2,
   ChevronRight,
   FileText,
-  History,
   RefreshCw,
   Search,
-  ShieldCheck,
-  Sparkles,
   User,
   X,
 } from "lucide-react";
@@ -20,9 +17,9 @@ import {
   fetchCaseDetail,
   fetchWikiPage,
   fetchWikiPages,
-  lintWiki,
 } from "../api";
 import CaseTextView from "./CaseTextView";
+import TopicSelect from "./TopicSelect";
 
 const KIND_FILTERS = [
   { id: "", label: "全部百科" },
@@ -251,7 +248,6 @@ export default function WikiLibraryView({
   const [detailLoading, setDetailLoading] = useState(false);
   const [busyAction, setBusyAction] = useState("");
   const [lintReport, setLintReport] = useState(null);
-  const [showLogs, setShowLogs] = useState(false);
 
   // Raw case verification slide-over drawer
   const [inspectCaseId, setInspectCaseId] = useState(null);
@@ -275,7 +271,7 @@ export default function WikiLibraryView({
         setSelectedId((prev) => {
           if (keepSelection && prev && res.items.some((x) => x.id === prev)) return prev;
           if (initialPageId && res.items.some((x) => x.id === initialPageId)) return initialPageId;
-          return res.items[0]?.id || null;
+          return null;
         });
       })
       .catch(() => {})
@@ -333,30 +329,6 @@ export default function WikiLibraryView({
     };
   }, [inspectCaseId]);
 
-  async function handleRunLint() {
-    setBusyAction("lint");
-    try {
-      const report = await lintWiki();
-      setLintReport(report);
-      await loadList(true);
-      if (selectedId) {
-        const refreshed = await fetchWikiPage(selectedId).catch(() => null);
-        if (refreshed) setDetail(refreshed);
-      }
-      onStatsChange?.();
-      onNotify?.(
-        report.error_count === 0
-          ? `体检完成：${report.verified_count}/${report.total_pages} 篇已核验`
-          : `体检发现 ${report.error_count} 处错误、${report.warning_count} 处提醒`,
-        report.error_count === 0 ? "success" : "info"
-      );
-    } catch (e) {
-      onNotify?.(e?.message || "百科体检失败", "error");
-    } finally {
-      setBusyAction("");
-    }
-  }
-
   async function handleCompile(pageId = null, force = false) {
     setBusyAction(pageId ? "refresh_one" : "compile_all");
     try {
@@ -391,124 +363,67 @@ export default function WikiLibraryView({
   }
 
   return (
-    <div className="wiki-layout">
-      {/* Left column: directory & controls */}
+    <div className={`wiki-layout${selectedId ? "" : " wiki-home"}`}>
+      {/* Directory & controls (full page until a card is clicked) */}
       <aside className="wiki-sidebar">
         <div className="wiki-side-head">
-          <div className="wiki-title-row">
-            <div className="flex items-baseline gap-2.5">
-              <h1 className="font-serif-display text-[23px] font-bold tracking-tight" style={{ color: "var(--ink)" }}>
-                方法论百科
-              </h1>
-              <span className="am-page-tag">
-                {listing.all_total} 篇 · {listing.verified_count} 已核验
-              </span>
+          <div className="flex items-baseline gap-3">
+            <h1 className="font-serif-display text-[24px] font-bold tracking-tight" style={{ color: "var(--ink)" }}>
+              方法论
+            </h1>
+            <span className="am-page-tag">共 {listing.all_total.toLocaleString()} 篇</span>
+          </div>
+
+          <div className="flex items-center justify-between gap-8">
+            <div className="flex items-center gap-3 flex-1 min-w-0">
+              <div className="am-search-pill flex-1 min-w-0">
+                <Search size={15} style={{ color: "var(--ink-3)" }} />
+                <input
+                  type="text"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  placeholder="搜索主题、打法或领导人…"
+                  aria-label="搜索方法论"
+                  className="flex-1 min-w-0 bg-transparent border-0 outline-none text-[14px]"
+                  style={{ color: "var(--ink)" }}
+                />
+              </div>
+
+              <TopicSelect
+                ariaLabel="按主题筛选"
+                value={kind}
+                onChange={setKind}
+                options={[
+                  { value: "", label: "全部主题" },
+                  ...KIND_FILTERS.filter((f) => f.id).map((f) => ({
+                    value: f.id,
+                    label: `${f.label} · ${listing.counts?.[f.id] ?? 0} 篇`,
+                  })),
+                ]}
+              />
             </div>
-          </div>
-          <p className="wiki-side-desc">
-            由多份含正文原档编译沉淀的打法图谱与人物谱系；点击任意案例号可直达原档核验。
-          </p>
 
-          <div className="wiki-search-box">
-            <Search size={15} className="shrink-0 opacity-55" />
-            <input
-              type="text"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="搜索主题、打法或领导人…"
-              aria-label="搜索方法论百科"
-            />
-          </div>
-
-          <div className="wiki-filter-row" role="tablist" aria-label="百科分类">
-            {KIND_FILTERS.map((f) => {
-              const count = f.id ? listing.counts?.[f.id] ?? 0 : listing.all_total;
-              return (
-                <button
-                  key={f.id || "all"}
-                  type="button"
-                  role="tab"
-                  aria-selected={kind === f.id}
-                  className={`am-filter-chip${kind === f.id ? " active" : ""}`}
-                  onClick={() => setKind(f.id)}
-                >
-                  {f.label} ({count})
-                </button>
-              );
-            })}
-          </div>
-
-          <div className="wiki-toolbar">
             <button
               type="button"
-              className="wiki-tool-btn"
-              disabled={Boolean(busyAction)}
-              onClick={handleRunLint}
-              title="对照 SQLite 原档核验所有引用、双链与过期状态"
-            >
-              <ShieldCheck size={14} />
-              <span>{busyAction === "lint" ? "体检中…" : "Lint 体检"}</span>
-            </button>
-            <button
-              type="button"
-              className="wiki-tool-btn primary"
+              className="am-btn-primary shrink-0"
+              style={{ height: "42px" }}
               disabled={Boolean(busyAction)}
               onClick={() => handleCompile(null, false)}
               title="增量编译新增或过期的方法论页面"
             >
-              <RefreshCw size={14} className={busyAction === "compile_all" ? "animate-spin" : ""} />
+              <RefreshCw size={15} className={busyAction === "compile_all" ? "animate-spin" : ""} />
               <span>{busyAction === "compile_all" ? "编译中…" : "增量更新"}</span>
-            </button>
-            <button
-              type="button"
-              className="wiki-tool-btn"
-              onClick={() => setShowLogs((v) => !v)}
-              title="查看 Wiki 变更日志 (log.md)"
-            >
-              <History size={14} />
-              <span>日志</span>
             </button>
           </div>
         </div>
 
-        {showLogs && (
-          <div className="wiki-log-box">
-            <div className="wiki-log-head">
-              <span>近期维护日志（log.md）</span>
-              <button type="button" onClick={() => setShowLogs(false)} aria-label="关闭日志">
-                <X size={13} />
-              </button>
-            </div>
-            {listing.recent_logs?.length ? (
-              <ul>
-                {listing.recent_logs.map((line, i) => (
-                  <li key={i}>{line.replace(/[`*]/g, "")}</li>
-                ))}
-              </ul>
-            ) : (
-              <p className="text-xs opacity-70">暂无变更记录</p>
-            )}
-          </div>
-        )}
-
-        <div className="wiki-list">
+        <div className={`wiki-list${!loading && !listing.items.length ? " is-empty" : ""}`}>
           {loading ? (
             <div className="wiki-empty">正在加载方法论目录…</div>
           ) : !listing.items.length ? (
             <div className="wiki-empty">
               <BookMarked size={28} className="mx-auto mb-2 opacity-40" />
-              <p>{listing.all_total === 0 ? "当前资料库尚未编译方法论百科" : "没有匹配该筛选条件的百科页"}</p>
-              {listing.all_total === 0 && (
-                <button
-                  type="button"
-                  className="wiki-tool-btn primary mt-3"
-                  disabled={Boolean(busyAction)}
-                  onClick={() => handleCompile(null, false)}
-                >
-                  <Sparkles size={14} />
-                  <span>一键编译方法论百科</span>
-                </button>
-              )}
+              <p>{listing.all_total === 0 ? "当前资料库尚未编译方法论" : "没有匹配该筛选条件的百科页"}</p>
             </div>
           ) : (
             listing.items.map((item) => {
@@ -539,8 +454,26 @@ export default function WikiLibraryView({
         </div>
       </aside>
 
-      {/* Right column: article reader */}
+      {/* Article reader (full page after clicking a card) */}
       <section className="wiki-reader">
+        {selectedId && (
+          <div className="wiki-back-bar">
+            <div className="wiki-back-inner">
+              <button
+                type="button"
+                className="py-3.5 text-left text-[13.5px] font-semibold"
+                style={{ color: "var(--accent)" }}
+                onClick={() => {
+                  setSelectedId(null);
+                  setDetail(null);
+                }}
+              >
+                ← 返回方法论
+              </button>
+            </div>
+          </div>
+        )}
+
         {lintReport && (
           <div className={`wiki-lint-bar ${lintReport.error_count > 0 ? "has-err" : "ok"}`}>
             <div className="flex items-center gap-2 text-[13px] font-medium">
@@ -561,7 +494,7 @@ export default function WikiLibraryView({
         ) : !detail ? (
           <div className="wiki-reader-empty">
             <BookOpen size={30} className="opacity-35 mb-2" />
-            <p>请从左侧选择一篇方法论百科，或点击「增量更新」生成初始页面。</p>
+            <p>请从列表中选择一篇方法论，或点击「增量更新」生成初始页面。</p>
           </div>
         ) : (
           <article className="wiki-article">

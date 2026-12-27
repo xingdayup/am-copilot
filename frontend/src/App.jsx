@@ -49,10 +49,15 @@ export default function App({ username, onLogout }) {
   const [dossierOpen, setDossierOpen] = useState(() =>
     typeof window !== "undefined" ? window.innerWidth >= 1024 : true
   );
-  const [dossierTab, setDossierTab] = useState("sources"); // reader | sources | trace
+  const [dossierTab, setDossierTab] = useState("sources"); // sources | trace
   const [activeCaseId, setActiveCaseId] = useState(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [streaming, setStreaming] = useState(false);
+
+  // 切换视图时自动退出「录入案例」整页，避免被遮罩锁住
+  useEffect(() => {
+    setDrawerOpen(false);
+  }, [activeView]);
   const [draftInput, setDraftInput] = useState("");
   const [toast, setToast] = useState(null);
   const [theme, setTheme] = useState(() => {
@@ -178,6 +183,7 @@ export default function App({ username, onLogout }) {
 
   async function handleSend(text) {
     if (!text?.trim() || streaming) return;
+    setDrawerOpen(false);
     setActiveView("briefing");
 
     const sessionId = activeSession.id;
@@ -314,7 +320,7 @@ export default function App({ username, onLogout }) {
 
   function handleOpenCaseReader(caseId) {
     setActiveCaseId(caseId);
-    setDossierTab("reader");
+    setDossierTab("sources");
     setDossierOpen(true);
   }
 
@@ -336,13 +342,22 @@ export default function App({ username, onLogout }) {
         username={username}
         onLogout={onLogout}
         activeView={activeView}
-        onViewChange={setActiveView}
+        onViewChange={(view) => {
+          setDrawerOpen(false);
+          setActiveView(view);
+        }}
         sessions={sessions}
         activeSessionId={activeSession?.id}
         onSelectSession={(id) => {
-          if (!streaming) setActiveSessionId(id);
+          if (!streaming) {
+            setDrawerOpen(false);
+            setActiveSessionId(id);
+          }
         }}
-        onNewSession={handleNewSession}
+        onNewSession={() => {
+          setDrawerOpen(false);
+          handleNewSession();
+        }}
         onDeleteSession={handleDeleteSession}
         onOpenAddCase={() => setDrawerOpen(true)}
         theme={theme}
@@ -352,7 +367,14 @@ export default function App({ username, onLogout }) {
       />
 
       <main className="app-main">
-        {activeView === "briefing" && (
+        <AddCaseDrawer
+          open={drawerOpen}
+          onClose={() => setDrawerOpen(false)}
+          onSubmit={handleAddCase}
+          onSearchNewCase={(q) => handleSend(q)}
+        />
+
+        {!drawerOpen && activeView === "briefing" && (
           <BriefingDesk
             key={activeSession.id}
             stats={stats}
@@ -378,11 +400,14 @@ export default function App({ username, onLogout }) {
             onOpenCaseReader={handleOpenCaseReader}
             onOpenWikiPage={handleOpenWikiPage}
             onNotify={notify}
-            onSwitchView={setActiveView}
+            onSwitchView={(view) => {
+              setDrawerOpen(false);
+              setActiveView(view);
+            }}
           />
         )}
 
-        {activeView === "wiki" && (
+        {!drawerOpen && activeView === "wiki" && (
           <WikiLibraryView
             initialPageId={activeWikiId}
             onClearInitialPage={() => setActiveWikiId(null)}
@@ -392,7 +417,7 @@ export default function App({ username, onLogout }) {
           />
         )}
 
-        {activeView === "cases" && (
+        {!drawerOpen && activeView === "cases" && (
           <CaseArchiveView
             onAskAboutCase={(q) => {
               handleSend(q);
@@ -401,7 +426,7 @@ export default function App({ username, onLogout }) {
           />
         )}
 
-        {activeView === "materials" && (
+        {!drawerOpen && activeView === "materials" && (
           <MaterialLibraryView
             onAskAboutMaterial={(q) => {
               handleSend(q);
@@ -409,13 +434,6 @@ export default function App({ username, onLogout }) {
           />
         )}
       </main>
-
-      <AddCaseDrawer
-        open={drawerOpen}
-        onClose={() => setDrawerOpen(false)}
-        onSubmit={handleAddCase}
-        onSearchNewCase={(q) => handleSend(q)}
-      />
 
       <Toast toast={toast} />
     </div>

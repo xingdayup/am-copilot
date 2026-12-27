@@ -1,24 +1,29 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Eye, EyeOff, LockKeyhole } from "lucide-react";
+import { Eye, EyeOff } from "lucide-react";
 import App from "../App";
 import { abortBusinessRequests, AUTH_REQUIRED, authRequest } from "../api";
 import amwayLogo from "../assets/amway-logo.png";
 import "./login.css";
 
+const DEMO_ACCOUNT = { username: "am.admin", password: "AMadmin2026" };
+
 function LoginForm({ onLogin, message }) {
+  const [username, setUsername] = useState("");
+  const [passwordValue, setPasswordValue] = useState("");
   const [visible, setVisible] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const user = useRef(null);
   const password = useRef(null);
+  const submitBtn = useRef(null);
 
   async function submit(event) {
     event.preventDefault();
     if (busy) return;
-    const form = new FormData(event.currentTarget);
     setBusy(true);
     setError("");
     try {
-      await onLogin({ username: form.get("username").trim(), password: form.get("password") });
+      await onLogin({ username: username.trim(), password: passwordValue });
     } catch (e) {
       setError(e instanceof TypeError ? "无法连接服务，请稍后重试" : e.message);
       password.current?.select();
@@ -27,17 +32,31 @@ function LoginForm({ onLogin, message }) {
     }
   }
 
+  function fillDemo() {
+    setUsername(DEMO_ACCOUNT.username);
+    setPasswordValue(DEMO_ACCOUNT.password);
+    setError("");
+    submitBtn.current?.focus();
+  }
+
   return (
     <form onSubmit={submit} className="login-form">
+      <div className="login-brand">
+        <img src={amwayLogo} alt="安利" />
+        <h1 id="login-title">AM Copilot</h1>
+      </div>
       <div className="login-field">
         <label htmlFor="login-user">账号</label>
-        <input id="login-user" autoComplete="username" name="username" placeholder="请输入账号" required />
+        <input id="login-user" ref={user} autoComplete="username" name="username"
+          autoCapitalize="none" spellCheck="false" placeholder="输入账号" required
+          value={username} onChange={(e) => setUsername(e.target.value)} />
       </div>
       <div className="login-field">
         <label htmlFor="login-password">密码</label>
         <div className="login-password">
           <input ref={password} id="login-password" autoComplete="current-password" name="password"
-            type={visible ? "text" : "password"} placeholder="请输入密码" required />
+            type={visible ? "text" : "password"} placeholder="输入密码" required
+            value={passwordValue} onChange={(e) => setPasswordValue(e.target.value)} />
           <button type="button" aria-label={visible ? "隐藏密码" : "显示密码"}
             aria-pressed={visible} onClick={() => setVisible((v) => !v)}>
             {visible ? <EyeOff /> : <Eye />}
@@ -45,7 +64,12 @@ function LoginForm({ onLogin, message }) {
         </div>
       </div>
       <div className="login-feedback" role="alert">{error || message}</div>
-      <button className="login-submit" type="submit" disabled={busy}>{busy ? "登录中…" : "登录"}</button>
+      <button ref={submitBtn} className="login-submit" type="submit" disabled={busy}>
+        {busy ? "登录中…" : "登录"}
+      </button>
+      <div className="demo-credentials">
+        <button type="button" className="demo-fill" onClick={fillDemo}>填入演示账号</button>
+      </div>
     </form>
   );
 }
@@ -141,11 +165,6 @@ export default function AuthGate() {
   return (
     <main className="login-page">
       <section className="login-panel" aria-labelledby="login-title">
-        <div className="login-brand">
-          <img src={amwayLogo} alt="安利 Amway" />
-          <h1 id="login-title">AM Copilot</h1>
-        </div>
-        <p className="login-subtitle">案例提炼与业务赋能工作台</p>
         {state.page === "login" && <LoginForm onLogin={login} message={state.message} />}
         {state.page === "checking" && <p role="status">正在验证登录状态…</p>}
         {state.page === "error" && (
@@ -156,7 +175,6 @@ export default function AuthGate() {
             </button>
           </div>
         )}
-        <footer><LockKeyhole size={14} />仅限内部使用</footer>
       </section>
     </main>
   );

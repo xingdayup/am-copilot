@@ -2,7 +2,6 @@ import { useEffect, useState } from "react";
 import {
   BookMarked,
   BookOpen,
-  FilePlus2,
   Layers,
   LogOut,
   MessageSquare,
@@ -16,18 +15,11 @@ import {
 import amwayLogo from "../assets/amway-logo.png";
 
 const views = [
-  ["briefing", "赋能工作台", MessageSquare],
-  ["wiki", "方法论百科", BookMarked],
+  ["briefing", "工作台", MessageSquare],
+  ["wiki", "方法论", BookMarked],
   ["cases", "案例库", BookOpen],
   ["materials", "物料库", Layers],
 ];
-
-const viewTitles = {
-  briefing: "赋能工作台",
-  wiki: "方法论百科",
-  cases: "案例库",
-  materials: "物料库",
-};
 
 export default function Masthead({
   username,
@@ -72,8 +64,45 @@ export default function Masthead({
 
   return (
     <>
-      <header className={`topbar${isHome ? " topbar-home" : ""}`}>
-        <div className="topbar-left">
+      {isHome ? (
+        <header className="topbar topbar-home">
+          <div className="topbar-left">
+            <button
+              type="button"
+              className="topbar-icon"
+              aria-label="打开导航"
+              aria-expanded={railOpen}
+              title="导航菜单"
+              onClick={() => setRailOpen(true)}
+            >
+              <PanelLeft />
+            </button>
+          </div>
+
+          <div className="topbar-right">
+            <button
+              type="button"
+              className="topbar-icon"
+              aria-label="切换主题"
+              title={theme === "dark" ? "切换至浅色模式" : "切换至深色模式"}
+              onClick={onToggleTheme}
+            >
+              {theme === "dark" ? <Sun /> : <Moon />}
+            </button>
+            <button
+              type="button"
+              className="topbar-brand"
+              disabled={streaming}
+              onClick={handleNewChat}
+              aria-label="AM Copilot 首页"
+              title="返回 AM Copilot 首页"
+            >
+              <img className="brand-logo" src={amwayLogo} alt="安利 Amway" />
+            </button>
+          </div>
+        </header>
+      ) : (
+        <header className="topbar topbar-subpage">
           <button
             type="button"
             className="topbar-icon"
@@ -84,48 +113,8 @@ export default function Masthead({
           >
             <PanelLeft />
           </button>
-
-          {!isHome && (
-            <div className="topbar-context">
-              <span className="topbar-title">{viewTitles[activeView] || "赋能工作台"}</span>
-              {activeView === "briefing" && (
-                <button
-                  type="button"
-                  className="topbar-pill"
-                  disabled={streaming}
-                  onClick={handleNewChat}
-                  title="新建对话 (Ctrl+K)"
-                >
-                  <Plus size={14} />
-                  <span>新建对话</span>
-                </button>
-              )}
-            </div>
-          )}
-        </div>
-
-        <div className="topbar-right">
-          <button
-            type="button"
-            className="topbar-icon"
-            aria-label="切换主题"
-            title={theme === "dark" ? "切换至浅色模式" : "切换至深色模式"}
-            onClick={onToggleTheme}
-          >
-            {theme === "dark" ? <Sun /> : <Moon />}
-          </button>
-          <button
-            type="button"
-            className="topbar-brand"
-            disabled={streaming}
-            onClick={handleNewChat}
-            aria-label="AM Copilot 首页"
-            title="返回 AM Copilot 首页"
-          >
-            <img className="brand-logo" src={amwayLogo} alt="安利 Amway" />
-          </button>
-        </div>
-      </header>
+        </header>
+      )}
 
       <div
         className={`rail-scrim${railOpen ? " open" : ""}`}
@@ -176,19 +165,6 @@ export default function Masthead({
             </button>
           ))}
 
-          <button
-            type="button"
-            className="rail-btn"
-            onClick={() => {
-              setRailOpen(false);
-              onOpenAddCase();
-            }}
-          >
-            <span className="nav-ico">
-              <FilePlus2 />
-            </span>
-            <span>录入案例</span>
-          </button>
         </nav>
 
         <hr className="rail-divider" />

@@ -10,6 +10,7 @@ export default function AnswerRenderer({ text, citations, onCitationClick, strea
       if (token.type === "code") return <code key={i}>{token.value}</code>;
       if (token.type === "citation") {
         const index = citations.findIndex((c) => c.caseId === token.caseId) + 1;
+        if (!index) return null;
         return (
           <button
             key={i}
@@ -17,7 +18,7 @@ export default function AnswerRenderer({ text, citations, onCitationClick, strea
             className="ref-number"
             data-case-id={token.caseId}
             aria-label={"查看引用 " + index + " 的原文"}
-            title={"查看出处 · " + token.caseId}
+            title={"查看出处 · " + (citations[index - 1]?.leader || "引用 " + index)}
             onClick={() => onCitationClick(token.caseId)}
           >
             {index}
