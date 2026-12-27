@@ -60,8 +60,8 @@
   --ease-drawer: cubic-bezier(0.2, 0.7, 0.2, 1);
 
   /* Typography */
-  --font-serif: "Times New Roman", "Noto Serif SC", "Source Han Serif SC", "Songti SC", "STSong", "SimSun", serif;
-  --font-sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "HarmonyOS Sans SC", "Hiragino Sans GB", "Microsoft YaHei", "Segoe UI", system-ui, sans-serif;
+  --font-serif: "Times New Roman", "SimSun", "宋体", serif;
+  --font-sans: "Times New Roman", "SimSun", "宋体", serif;
   --font-mono: "JetBrains Mono", "SF Mono", Menlo, Consolas, monospace;
 }
 
@@ -145,7 +145,6 @@ body.brand-pattern::before {
   height: 330px;
   background: url("./assets/amway-pattern.jpg") no-repeat right bottom / auto 100%;
   mix-blend-mode: multiply;
-  filter: saturate(1.45) contrast(1.08);
   pointer-events: none;
   z-index: 3;
   transform: rotate(-9deg);

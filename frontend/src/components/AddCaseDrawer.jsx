@@ -1,9 +1,61 @@
 import { useEffect, useState } from "react";
-import { AlertCircle, CheckCircle2, FilePlus2, Search, Wand2, X } from "lucide-react";
+import { AlertCircle, CheckCircle2, ChevronLeft, FilePlus2, Search, Upload, Wand2 } from "lucide-react";
 import { previewCase } from "../api";
 import { SAMPLE_CASE_TEXT } from "../data/presets";
 
 const MIN_CHARS = 50;
+const MAX_FILE_SIZE = 10 * 1024 * 1024;
+const scriptCache = new Map();
+
+function loadScript(src, ready) {
+  if (!scriptCache.has(src)) {
+    scriptCache.set(
+      src,
+      new Promise((resolve, reject) => {
+        if (ready()) return resolve();
+        const script = document.createElement("script");
+        script.src = src;
+        script.onload = () => (ready() ? resolve() : reject(new Error("解析组件加载失败")));
+        script.onerror = () => reject(new Error("解析组件加载失败"));
+        document.head.appendChild(script);
+      })
+    );
+  }
+  return scriptCache.get(src);
+}
+
+async function extractFileText(file) {
+  const ext = (file.name.match(/\.([a-z0-9]+)$/i) || [])[1]?.toLowerCase() || "";
+  if (!["txt", "md", "pdf", "doc", "docx"].includes(ext)) {
+    throw new Error("请选择 PDF / Word / TXT / MD 文件");
+  }
+  if (file.size > MAX_FILE_SIZE) throw new Error("文件不能超过 10 MB");
+
+  let value = "";
+  if (ext === "txt" || ext === "md") {
+    value = await file.text();
+  } else if (ext === "pdf") {
+    await loadScript("/pdf.min.js", () => Boolean(window.pdfjsLib));
+    window.pdfjsLib.GlobalWorkerOptions.workerSrc = "/pdf.worker.min.js";
+    const pdf = await window.pdfjsLib.getDocument({ data: await file.arrayBuffer() }).promise;
+    const pages = [];
+    for (let n = 1; n <= pdf.numPages; n++) {
+      const page = await pdf.getPage(n);
+      const content = await page.getTextContent();
+      pages.push(content.items.map((item) => item.str || "").join(""));
+    }
+    value = pages.join("\n");
+  } else if (ext === "docx") {
+    await loadScript("/mammoth.browser.min.js", () => Boolean(window.mammoth));
+    const result = await window.mammoth.extractRawText({ arrayBuffer: await file.arrayBuffer() });
+    value = result.value || "";
+  } else {
+    // 老式 .doc 无可靠纯前端解析器，按文本尝试读取
+    value = await file.text();
+  }
+  if (!value.trim()) throw new Error("未提取到文字内容，扫描件请改用粘贴原文");
+  return value;
+}
 
 export default function AddCaseDrawer({ open, onClose, onSubmit, onSearchNewCase }) {
   const [text, setText] = useState("");
@@ -11,6 +63,9 @@ export default function AddCaseDrawer({ open, onClose, onSubmit, onSearchNewCase
   const [errorMsg, setErrorMsg] = useState("");
   const [result, setResult] = useState(null);
   const [profile, setProfile] = useState(null);
+  const [fileName, setFileName] = useState("");
+  const [fileBusy, setFileBusy] = useState(false);
+  const [dragging, setDragging] = useState(false);
 
   useEffect(() => {
     if (!open) return;
@@ -24,7 +79,6 @@ export default function AddCaseDrawer({ open, onClose, onSubmit, onSearchNewCase
   if (!open) return null;
 
   const trimmedLen = text.trim().length;
-  const readyPct = Math.min(100, Math.round((trimmedLen / MIN_CHARS) * 100));
   const isReady = trimmedLen >= MIN_CHARS;
 
   async function handleParse() {
@@ -51,78 +105,132 @@ export default function AddCaseDrawer({ open, onClose, onSubmit, onSearchNewCase
     setStatus("idle");
     setResult(null);
     setErrorMsg("");
+    setFileName("");
+  }
+
+  async function handleFile(file) {
+    if (!file) return;
+    setErrorMsg("");
+    setFileBusy(true);
+    try {
+      const value = await extractFileText(file);
+      setText(value);
+      setFileName(file.name);
+      setStatus("idle");
+    } catch (e) {
+      setFileName("");
+      setErrorMsg(`解析失败：${e?.message || "请尝试粘贴原文。"}`);
+      setStatus("error");
+    } finally {
+      setFileBusy(false);
+    }
   }
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex justify-end animate-fade-in"
-      style={{
-        background: "rgba(24, 38, 62, 0.32)",
-        backdropFilter: "blur(2px)",
-      }}
-      onClick={() => {
-        if (status !== "parsing") onClose();
-      }}
-    >
+    <div className="h-full w-full flex flex-col animate-fade-in" style={{ background: "var(--bg)" }}>
       <div
-        role="dialog"
-        aria-modal="true"
+        role="region"
         aria-label="录入新案例"
-        onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-[560px] h-full flex flex-col animate-drawer-in"
-        style={{
-          background: "var(--surface)",
-          borderLeft: "1px solid var(--line)",
-          boxShadow: "var(--shadow-drawer)",
-        }}
+        className="w-full h-full flex flex-col"
+        style={{ background: "var(--bg)" }}
       >
-        <div
-          className="h-16 shrink-0 px-6 flex items-center justify-between"
-          style={{ borderBottom: "1px solid var(--line)" }}
-        >
-          <div className="flex items-center gap-2.5">
-            <FilePlus2 size={18} style={{ color: "var(--accent)" }} />
-            <h2 className="font-serif-display text-[19px] font-bold" style={{ color: "var(--ink)" }}>
-              录入一线新案例
-            </h2>
-          </div>
+        <div className="h-16 shrink-0 px-5 sm:px-8 flex items-center justify-between">
+          <div className="max-w-[1120px] mx-auto w-full flex items-center justify-between">
+            <div className="flex items-center gap-2.5">
+              <FilePlus2 size={18} style={{ color: "var(--accent)" }} />
+              <h2
+                className="font-serif-display text-[24px] font-bold tracking-tight"
+                style={{ color: "var(--ink)" }}
+              >
+                新增案例
+              </h2>
+            </div>
 
-          <button
-            type="button"
-            disabled={status === "parsing"}
-            onClick={onClose}
-            aria-label="关闭"
-            className="topbar-icon"
-          >
-            <X size={17} />
-          </button>
+            <button
+              type="button"
+              disabled={status === "parsing"}
+              onClick={onClose}
+              className="inline-flex items-center gap-1.5 text-[13.5px] font-semibold px-3 py-1.5 rounded-full pressable"
+              style={{ border: "1px solid var(--line-strong)", color: "var(--accent)" }}
+            >
+              <ChevronLeft size={15} />
+              <span>返回</span>
+            </button>
+          </div>
         </div>
 
-        <div className="flex-1 min-h-0 overflow-y-auto p-6 space-y-5">
-          <p className="text-[13.5px] leading-relaxed" style={{ color: "var(--ink-2)" }}>
-            粘贴访谈记录、AM 复盘稿或 ABO 经验文字。预览时仅在本地解析；确认后写入案例库并更新检索索引。
-          </p>
-
+        <div className="flex-1 min-h-0 overflow-y-auto px-5 sm:px-8 py-6">
+          <div className="max-w-[1120px] mx-auto space-y-5">
           {status !== "done" ? (
             <>
+              <div className="space-y-2">
+                <div className="text-[16px] font-semibold" style={{ color: "var(--ink)" }}>
+                  上传文件
+                </div>
+                <div
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    setDragging(true);
+                  }}
+                  onDragLeave={() => setDragging(false)}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    setDragging(false);
+                    handleFile(e.dataTransfer.files?.[0]);
+                  }}
+                  className="rounded-2xl px-6 py-5 text-center transition-colors"
+                  style={{
+                    border: `1.5px dashed ${dragging ? "var(--accent)" : "var(--line-strong)"}`,
+                    background: dragging ? "var(--accent-soft)" : "var(--surface)",
+                  }}
+                >
+                  <label
+                    className={`inline-flex flex-col items-center gap-1.5 ${fileBusy || status === "parsing" ? "opacity-60" : "cursor-pointer"}`}
+                  >
+                    <input
+                      type="file"
+                      accept=".txt,.md,.pdf,.doc,.docx,text/plain,text/markdown,application/pdf"
+                      className="hidden"
+                      disabled={fileBusy || status === "parsing"}
+                      onChange={(e) => {
+                        handleFile(e.target.files?.[0]);
+                        e.target.value = "";
+                      }}
+                    />
+                    <Upload size={22} style={{ color: "var(--accent)" }} />
+                    <span className="text-[14px] font-medium" style={{ color: "var(--ink)" }}>
+                      {fileBusy
+                        ? "正在解析文件…"
+                        : fileName
+                          ? `已读取：${fileName}（可在下方修改原文）`
+                          : "点击选择文件或拖拽到此处"}
+                    </span>
+                    <small className="text-[12.5px]" style={{ color: "var(--ink-3)" }}>
+                      支持 PDF / Word / TXT / MD，不超过 10 MB
+                    </small>
+                  </label>
+                </div>
+              </div>
+
               <div>
                 <div className="flex items-center justify-between mb-2">
                   <label
                     htmlFor="case-raw-input"
-                    className="text-[13.5px] font-semibold"
+                    className="text-[16px] font-semibold"
                     style={{ color: "var(--ink)" }}
                   >
-                    案例原文
+                    或粘贴原文
                   </label>
                   <button
                     type="button"
                     disabled={status === "parsing"}
                     onClick={() => {
                       setText(SAMPLE_CASE_TEXT);
+                      setFileName("");
                       setErrorMsg("");
                       setStatus("idle");
                     }}
-                    className="pressable inline-flex items-center gap-1.5 text-[12.5px] font-medium px-3 py-1 rounded-full disabled:opacity-40"
+                    className="pressable inline-flex items-center gap-1.5 text-[13.5px] font-medium px-3 py-1 rounded-full disabled:opacity-40"
                     style={{
                       background: "var(--accent-soft)",
                       color: "var(--accent-hover)",
@@ -139,6 +247,8 @@ export default function AddCaseDrawer({ open, onClose, onSubmit, onSearchNewCase
                   value={text}
                   onChange={(e) => {
                     setText(e.target.value);
+                    setFileName("");
+                    setErrorMsg("");
                     setStatus("idle");
                   }}
                   disabled={status === "parsing"}
@@ -150,27 +260,6 @@ export default function AddCaseDrawer({ open, onClose, onSubmit, onSearchNewCase
                     color: "var(--ink)",
                   }}
                 />
-
-                <div className="mt-2.5 flex items-center justify-between gap-3">
-                  <div
-                    className="flex-1 h-1 rounded-full overflow-hidden"
-                    style={{ background: "var(--line)" }}
-                  >
-                    <div
-                      className="h-full rounded-full transition-all duration-200"
-                      style={{
-                        width: `${readyPct}%`,
-                        background: isReady ? "var(--ok)" : "var(--accent)",
-                      }}
-                    />
-                  </div>
-                  <span
-                    className="font-mono text-[12px] shrink-0"
-                    style={{ color: isReady ? "var(--ok)" : "var(--ink-3)" }}
-                  >
-                    {trimmedLen} 字 {isReady ? "· 已达标" : `/ 需 ≥ ${MIN_CHARS} 字`}
-                  </span>
-                </div>
               </div>
 
               {status === "review" && profile && (
@@ -293,15 +382,17 @@ export default function AddCaseDrawer({ open, onClose, onSubmit, onSearchNewCase
               </button>
             </div>
           )}
+          </div>
         </div>
 
         <div
-          className="shrink-0 px-6 py-4 flex items-center justify-between gap-3"
+          className="shrink-0 px-5 sm:px-8 py-4"
           style={{
             borderTop: "1px solid var(--line)",
             background: "var(--bg)",
           }}
         >
+          <div className="max-w-[1120px] mx-auto flex items-center justify-between gap-3">
           {status === "done" ? (
             <>
               <button type="button" onClick={handleReset} className="am-btn-ghost">
@@ -338,6 +429,7 @@ export default function AddCaseDrawer({ open, onClose, onSubmit, onSearchNewCase
               </button>
             </>
           )}
+          </div>
         </div>
       </div>
     </div>

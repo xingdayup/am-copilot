@@ -3,8 +3,6 @@ import { useEffect, useState } from "react";
 import { ArrowUpRight, Paperclip, Search } from "lucide-react";
 import { fetchMaterials } from "../api";
 
-const HOT_TOPICS = ["免疫", "代谢健康", "营养早餐", "长客会", "七夕", "蛋白粉", "PPT", "开场"];
-
 export default function MaterialLibraryView({ onAskAboutMaterial }) {
   const [query, setQuery] = useState("");
   const [page, setPage] = useState(0);
@@ -38,13 +36,7 @@ export default function MaterialLibraryView({ onAskAboutMaterial }) {
   return (
     <div className="h-full flex flex-col min-h-0" style={{ background: "var(--bg)" }}>
       {/* Header + Search */}
-      <div
-        className="px-5 sm:px-8 pt-6 pb-4 shrink-0"
-        style={{
-          background: "var(--bg)",
-          borderBottom: "1px solid var(--line)",
-        }}
-      >
+      <div className="px-5 sm:px-8 pt-6 pb-4 shrink-0" style={{ background: "var(--bg)" }}>
         <div className="max-w-[1120px] mx-auto space-y-4">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <div className="flex items-baseline gap-3">
@@ -54,19 +46,12 @@ export default function MaterialLibraryView({ onAskAboutMaterial }) {
               >
                 物料库
               </h1>
-              <span className="am-page-tag">
-                {query.trim()
-                  ? `当前页 ${items.length} 篇相关物料`
-                  : `共收录 ${total.toLocaleString()} 篇内部物料`}
-              </span>
+              <span className="am-page-tag">共 {total.toLocaleString()} 篇</span>
             </div>
-            <span className="text-[13px]" style={{ color: "var(--ink-3)" }}>
-              内部物料与历史活动资料检索
-            </span>
           </div>
 
-          <div className="flex flex-wrap items-center gap-3">
-            <div className="am-search-pill flex-1 min-w-[260px]">
+          <div className="flex items-center gap-3">
+            <div className="am-search-pill flex-1 min-w-0">
               <Search size={15} style={{ color: "var(--ink-3)" }} />
               <input
                 type="text"
@@ -79,25 +64,6 @@ export default function MaterialLibraryView({ onAskAboutMaterial }) {
                 className="flex-1 bg-transparent border-0 outline-none text-[14px]"
                 style={{ color: "var(--ink)" }}
               />
-            </div>
-
-            <div className="flex items-center gap-2 flex-wrap">
-              {HOT_TOPICS.map((t) => {
-                const active = query.trim() === t;
-                return (
-                  <button
-                    key={t}
-                    type="button"
-                    onClick={() => {
-                      setQuery(active ? "" : t);
-                      setPage(0);
-                    }}
-                    className={`am-filter-chip${active ? " active" : ""}`}
-                  >
-                    {t}
-                  </button>
-                );
-              })}
             </div>
           </div>
         </div>
@@ -198,7 +164,7 @@ export default function MaterialLibraryView({ onAskAboutMaterial }) {
                       className="pressable text-[12.5px] font-semibold inline-flex items-center gap-1"
                       style={{ color: "var(--accent)" }}
                     >
-                      <span>提炼辅导要点</span>
+                      <span>提炼要点</span>
                       <ArrowUpRight size={13.5} />
                     </button>
                   </div>

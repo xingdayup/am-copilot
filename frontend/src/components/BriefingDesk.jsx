@@ -4,21 +4,19 @@ import {
   ArrowUp,
   ArrowUpRight,
   BookMarked,
-  BookOpen,
   Check,
-  ChevronRight,
   Copy,
   FileText,
   Files,
   Layers,
   MessageSquare,
+  Mic,
   Quote,
   RefreshCw,
   Scale,
 } from "lucide-react";
 import AnswerRenderer from "./AnswerRenderer";
 import EvidenceDossier from "./EvidenceDossier";
-import { scenarios } from "../data/presets";
 import { copyText, extractCitations } from "../utils/parseAnswer";
 import "./workspace.css";
 
@@ -29,11 +27,63 @@ const prompts = [
   [Layers, "找物料", "帮我找内部物料，主题是"],
 ];
 
-function Composer({ draft, setDraft, send, streaming, home }) {
+function Composer({ draft, setDraft, send, streaming, home, notify }) {
   const input = useRef(null);
+  const recognition = useRef(null);
   const [expanded, setExpanded] = useState(false);
+  const [listening, setListening] = useState(false);
 
   const activeMode = prompts.findIndex(([, , prefix]) => draft.startsWith(prefix));
+
+  useEffect(() => {
+    return () => {
+      if (recognition.current) {
+        recognition.current.onend = null;
+        recognition.current.abort();
+        recognition.current = null;
+      }
+    };
+  }, []);
+
+  function toggleVoice() {
+    const Speech = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!Speech) {
+      notify?.("当前浏览器不支持语音输入，请使用 Edge 或 Chrome。", "error");
+      return;
+    }
+    if (recognition.current) {
+      recognition.current.stop();
+      return;
+    }
+    const rec = new Speech();
+    rec.lang = "zh-CN";
+    rec.interimResults = false;
+    rec.continuous = false;
+    rec.onresult = (event) => {
+      const text = event.results?.[0]?.[0]?.transcript?.trim();
+      if (!text) return;
+      setDraft((prev) => (prev.trim() ? prev.trim() + " " + text : text));
+      input.current?.focus();
+    };
+    rec.onerror = (event) => {
+      if (event.error !== "no-speech" && event.error !== "aborted") {
+        notify?.(`语音识别失败：${event.error}`, "error");
+      }
+    };
+    rec.onend = () => {
+      recognition.current = null;
+      setListening(false);
+    };
+    recognition.current = rec;
+    setListening(true);
+    try {
+      rec.start();
+    } catch {
+      recognition.current = null;
+      setListening(false);
+      notify?.("无法启动语音识别，请检查麦克风权限。", "error");
+    }
+  }
 
   useEffect(() => {
     const el = input.current;
@@ -69,6 +119,15 @@ function Composer({ draft, setDraft, send, streaming, home }) {
             if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) submit(e);
           }}
         />
+        <button
+          type="button"
+          className={`composer-tool voice-btn${listening ? " listening" : ""}`}
+          aria-label={listening ? "停止语音输入" : "语音输入"}
+          title={listening ? "正在聆听，点击停止" : "语音输入"}
+          onClick={toggleVoice}
+        >
+          <Mic size={17} />
+        </button>
         {home ? (
           <button type="submit" className="hero-send" disabled={streaming} aria-label="发送问题">
             <span>检索</span>
@@ -105,6 +164,7 @@ function Composer({ draft, setDraft, send, streaming, home }) {
               >
                 <Icon size={13.5} />
                 <span>{label}</span>
+                <ArrowUpRight size={13} />
               </button>
             );
           })}
@@ -114,10 +174,7 @@ function Composer({ draft, setDraft, send, streaming, home }) {
   );
 }
 
-function Home({ stats, switchView, composer, send }) {
-  const [page, setPage] = useState(0);
-  const items = scenarios(stats?.exampleNames).slice(page * 6, page * 6 + 6);
-
+function Home({ composer }) {
   return (
     <div className="welcome">
       <div className="welcome-center animate-fade-up">
@@ -129,58 +186,10 @@ function Home({ stats, switchView, composer, send }) {
           <br />
           Catalyze the impact
         </h1>
-        <p className="welcome-sub">
-          安利一线案例提炼与业务赋能工作台 · 获取可迁移做法、辅导步骤与沟通话术
-        </p>
 
         <div className="welcome-controls">
           {composer}
-
-          <div className="suggestions" role="group" aria-label="常用备课场景">
-            {items.map(([title, question]) => (
-              <button
-                type="button"
-                key={title}
-                title={question}
-                onClick={() => send(question)}
-              >
-                <span>{title}</span>
-                <ArrowUpRight size={13} />
-              </button>
-            ))}
-            <button
-              type="button"
-              className="suggestion-refresh"
-              onClick={() => setPage(1 - page)}
-              title="换一组常用问题"
-            >
-              <RefreshCw size={12.5} />
-              <span>换一组</span>
-            </button>
-          </div>
         </div>
-
-        {stats && (
-          <footer className="knowledge">
-            <button type="button" onClick={() => switchView("cases")}>
-              {stats.cases.toLocaleString()} 篇案例
-            </button>
-            <span className="knowledge-dot">·</span>
-            <span>{stats.experiences.toLocaleString()} 条经验</span>
-            <span className="knowledge-dot">·</span>
-            <button type="button" onClick={() => switchView("materials")}>
-              {stats.materials.toLocaleString()} 份物料
-            </button>
-            {stats.wiki_pages > 0 && (
-              <>
-                <span className="knowledge-dot">·</span>
-                <button type="button" onClick={() => switchView("wiki")}>
-                  {stats.wiki_pages} 篇方法论百科
-                </button>
-              </>
-            )}
-          </footer>
-        )}
       </div>
     </div>
   );
@@ -191,7 +200,6 @@ function Turn({
   reply,
   selected,
   showSources,
-  showTrace,
   read,
   openWiki,
   streaming,
@@ -206,15 +214,8 @@ function Turn({
   const generation = steps.find((s) => s.step === "generate")?.detail;
   const wikiRefs = reply.wikiRefs?.length ? reply.wikiRefs : retrieveStep?.wiki_refs || [];
   const clarifyCard = reply.clarifyCard || generation?.clarify_card || null;
-  const local = generation?.mode === "extractive";
   const followUps =
     generation?.coaching && !reply.streaming && !streaming && !/话术|复盘表/.test(question || "");
-
-  const elapsedSec = generation?.elapsed
-    ? `${generation.elapsed}s`
-    : reply.finishedAt && reply.startedAt
-      ? `${((reply.finishedAt - reply.startedAt) / 1000).toFixed(1)}s`
-      : null;
 
   async function copy(full) {
     try {
@@ -239,7 +240,7 @@ function Turn({
           <div className="assistant-head">
             <span className="assistant-name">AM Copilot</span>
 
-            {reply.streaming ? (
+            {reply.streaming && (
               <span className="assistant-status" aria-live="polite">
                 <span className="am-spinner" aria-hidden="true">
                   <i />
@@ -253,31 +254,8 @@ function Turn({
                   …
                 </span>
               </span>
-            ) : (
-              <button
-                type="button"
-                className="assistant-time"
-                onClick={showTrace}
-                title="查看检索过程"
-              >
-                <span>
-                  {local ? "基于本地资料" : elapsedSec ? `已完成 ${elapsedSec}` : "检索过程"}
-                </span>
-                <ChevronRight size={13} />
-              </button>
             )}
 
-            {(!panelOpen || !selected) && (
-              <button
-                type="button"
-                className="source-toggle"
-                onClick={showSources}
-                aria-label="查看参考资料"
-              >
-                <BookOpen size={14} />
-                <span>参考资料{citations.length ? ` (${citations.length})` : ""}</span>
-              </button>
-            )}
           </div>
 
           {reply.streaming && !reply.text && <div className="rail-progress h-[2px] mb-3" />}
@@ -454,14 +432,13 @@ export default function BriefingDesk({
       draft={draftInput}
       setDraft={onDraftChange}
       send={onSend}
+      notify={onNotify}
     />
   );
 
   if (home) {
-    return <Home stats={stats} switchView={onSwitchView} send={onSend} composer={composer} />;
+    return <Home composer={composer} />;
   }
-
-  const activeCitationsCount = extractCitations(active?.text || "").length + (active?.materials?.length || 0);
 
   return (
     <div className="desk">
@@ -483,10 +460,6 @@ export default function BriefingDesk({
                     showSources={() => {
                       onSelectBrief(m.id, true);
                       onDossierTabChange("sources");
-                    }}
-                    showTrace={() => {
-                      onSelectBrief(m.id, true);
-                      onDossierTabChange("trace");
                     }}
                     read={(id) => {
                       onSelectBrief(m.id);
@@ -521,7 +494,7 @@ export default function BriefingDesk({
           >
             <Quote size={17} />
             <span>检索与引用</span>
-            {activeCitationsCount > 0 && <em className="grip-badge">{activeCitationsCount}</em>}
+            <i className="grip-chevron" aria-hidden="true">»</i>
           </button>
         ) : (
           <EvidenceDossier
