@@ -7,8 +7,10 @@ import {
   CheckCircle2,
   ChevronRight,
   FileText,
+  History,
   RefreshCw,
   Search,
+  ShieldCheck,
   User,
   X,
 } from "lucide-react";
@@ -17,6 +19,7 @@ import {
   fetchCaseDetail,
   fetchWikiPage,
   fetchWikiPages,
+  lintWiki,
 } from "../api";
 import CaseTextView from "./CaseTextView";
 import TopicSelect from "./TopicSelect";
@@ -248,6 +251,7 @@ export default function WikiLibraryView({
   const [detailLoading, setDetailLoading] = useState(false);
   const [busyAction, setBusyAction] = useState("");
   const [lintReport, setLintReport] = useState(null);
+  const [showLogs, setShowLogs] = useState(false);
 
   // Raw case verification slide-over drawer
   const [inspectCaseId, setInspectCaseId] = useState(null);
@@ -329,6 +333,30 @@ export default function WikiLibraryView({
     };
   }, [inspectCaseId]);
 
+  async function handleRunLint() {
+    setBusyAction("lint");
+    try {
+      const report = await lintWiki();
+      setLintReport(report);
+      await loadList(true);
+      if (selectedId) {
+        const refreshed = await fetchWikiPage(selectedId).catch(() => null);
+        if (refreshed) setDetail(refreshed);
+      }
+      onStatsChange?.();
+      onNotify?.(
+        report.error_count === 0
+          ? `体检完成：${report.verified_count}/${report.total_pages} 篇已核验`
+          : `体检发现 ${report.error_count} 处错误、${report.warning_count} 处提醒`,
+        report.error_count === 0 ? "success" : "info"
+      );
+    } catch (e) {
+      onNotify?.(e?.message || "百科体检失败", "error");
+    } finally {
+      setBusyAction("");
+    }
+  }
+
   async function handleCompile(pageId = null, force = false) {
     setBusyAction(pageId ? "refresh_one" : "compile_all");
     try {
@@ -403,19 +431,77 @@ export default function WikiLibraryView({
               />
             </div>
 
-            <button
-              type="button"
-              className="am-btn-primary shrink-0"
-              style={{ height: "42px" }}
-              disabled={Boolean(busyAction)}
-              onClick={() => handleCompile(null, false)}
-              title="增量编译新增或过期的方法论页面"
-            >
-              <RefreshCw size={15} className={busyAction === "compile_all" ? "animate-spin" : ""} />
-              <span>{busyAction === "compile_all" ? "编译中…" : "增量更新"}</span>
-            </button>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                className="wiki-tool-btn"
+                style={{ height: "42px", padding: "0 14px", borderRadius: "999px" }}
+                disabled={Boolean(busyAction)}
+                onClick={handleRunLint}
+                title="执行全库引用核验与过期检测"
+              >
+                <ShieldCheck size={15} />
+                <span>{busyAction === "lint" ? "体检中…" : "Lint 体检"}</span>
+              </button>
+              <button
+                type="button"
+                className="wiki-tool-btn"
+                style={{ height: "42px", padding: "0 14px", borderRadius: "999px" }}
+                onClick={() => setShowLogs((v) => !v)}
+                title="查看百科更新与体检日志"
+              >
+                <History size={15} />
+                <span>日志</span>
+              </button>
+              <button
+                type="button"
+                className="am-btn-primary shrink-0"
+                style={{ height: "42px" }}
+                disabled={Boolean(busyAction)}
+                onClick={() => handleCompile(null, false)}
+                title="增量编译新增或过期的方法论页面"
+              >
+                <RefreshCw size={15} className={busyAction === "compile_all" ? "animate-spin" : ""} />
+                <span>{busyAction === "compile_all" ? "编译中…" : "增量更新"}</span>
+              </button>
+            </div>
           </div>
         </div>
+
+        {lintReport && !selectedId && (
+          <div className={`wiki-lint-bar ${lintReport.error_count > 0 ? "has-err" : "ok"}`}>
+            <div className="flex items-center gap-2 text-[13px] font-medium">
+              {lintReport.error_count > 0 ? <AlertTriangle size={15} /> : <CheckCircle2 size={15} />}
+              <span>
+                全库 Lint 体检：{lintReport.verified_count}/{lintReport.total_pages} 篇已核验 ·{" "}
+                {lintReport.stale_count} 篇待刷新 · {lintReport.error_count} 错误 / {lintReport.warning_count} 提醒
+              </span>
+            </div>
+            <button type="button" onClick={() => setLintReport(null)} aria-label="关闭体检栏">
+              <X size={14} />
+            </button>
+          </div>
+        )}
+
+        {showLogs && (
+          <div className="wiki-log-box">
+            <div className="wiki-log-head">
+              <span>近期编译与体检日志（log.md）</span>
+              <button type="button" onClick={() => setShowLogs(false)} aria-label="关闭日志">
+                <X size={13} />
+              </button>
+            </div>
+            {listing.recent_logs?.length ? (
+              <ul>
+                {listing.recent_logs.map((line, i) => (
+                  <li key={i}>{line.replace(/[`*]/g, "")}</li>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-xs opacity-70">暂无变更记录</p>
+            )}
+          </div>
+        )}
 
         <div className={`wiki-list${!loading && !listing.items.length ? " is-empty" : ""}`}>
           {loading ? (

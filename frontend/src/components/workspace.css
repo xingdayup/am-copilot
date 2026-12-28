@@ -1487,6 +1487,16 @@ button:disabled {
   font-weight: 700;
 }
 
+.tab-badge {
+  font-style: normal;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent-hover);
+  font-size: 11px;
+  font-weight: 650;
+}
+
 .inspector-unpin {
   margin-left: auto;
   width: 28px;
@@ -2078,6 +2088,7 @@ button:disabled {
 }
 
 .wiki-layout.wiki-home .wiki-side-head,
+.wiki-layout.wiki-home .wiki-lint-bar,
 .wiki-layout.wiki-home .wiki-log-box,
 .wiki-layout.wiki-home .wiki-list {
   padding-left: max(var(--page-pad, 20px), calc((100% - 1120px) / 2));

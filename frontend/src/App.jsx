@@ -49,7 +49,7 @@ export default function App({ username, onLogout }) {
   const [dossierOpen, setDossierOpen] = useState(() =>
     typeof window !== "undefined" ? window.innerWidth >= 1024 : true
   );
-  const [dossierTab, setDossierTab] = useState("sources"); // sources | trace
+  const [dossierTab, setDossierTab] = useState("sources"); // reader | sources | trace
   const [activeCaseId, setActiveCaseId] = useState(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [streaming, setStreaming] = useState(false);
@@ -320,7 +320,7 @@ export default function App({ username, onLogout }) {
 
   function handleOpenCaseReader(caseId) {
     setActiveCaseId(caseId);
-    setDossierTab("sources");
+    setDossierTab("reader");
     setDossierOpen(true);
   }
 

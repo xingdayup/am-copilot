@@ -1,12 +1,11 @@
-/* 与旧版登录页保持一致：居中白卡、品牌标题、演示账号一键填入 */
 .login-page {
   position: relative;
   overflow: hidden;
   min-height: 100dvh;
   display: grid;
   place-items: center;
-  padding: 22px;
-  background: radial-gradient(120% 80% at 50% 0%, #fff 0%, #fcfdfe 68%);
+  padding: 24px;
+  background: radial-gradient(120% 80% at 50% 0%, #ffffff 0%, #fcfdfe 68%);
   color: #192431;
   color-scheme: light;
 }
@@ -14,24 +13,20 @@
 .login-panel {
   position: relative;
   z-index: 4;
-  width: min(100%, 400px);
+  width: min(100%, 412px);
   background: #ffffff;
-  padding: 34px 32px;
+  padding: 36px 34px 30px;
   border: 1px solid #e0e5ec;
   border-radius: 18px;
   box-shadow: 0 24px 60px -30px rgba(24, 38, 62, 0.35);
   text-align: left;
 }
 
-.login-panel > * + * {
-  margin-top: 16px;
-}
-
 .login-brand {
   display: flex;
   align-items: center;
   gap: 14px;
-  padding-bottom: 12px;
+  padding-bottom: 10px;
 }
 
 .login-brand img {
@@ -48,35 +43,42 @@
   font-size: 26px;
   font-weight: 700;
   letter-spacing: -0.02em;
-  line-height: 1.35;
+  line-height: 1.25;
 }
 
-.login-form > * + * {
-  margin-top: 16px;
+.login-subtitle {
+  font-size: 13.5px;
+  color: #566476;
+  margin: 2px 0 24px;
+  letter-spacing: 0.04em;
+}
+
+.login-form {
+  display: grid;
+  gap: 14px;
 }
 
 .login-field {
   display: grid;
-  gap: 8px;
+  gap: 7px;
 }
 
 .login-form label {
   display: block;
-  font-size: 16px;
   font-weight: 600;
+  font-size: 14px;
   color: #384554;
 }
 
 .login-form input {
   width: 100%;
-  min-height: 42px;
-  padding: 10px 13px;
+  height: 44px;
+  padding: 0 14px;
   border: 1px solid #d3dce9;
   border-radius: 10px;
   background: #ffffff;
   color: #192431;
-  font-size: 16px;
-  font-weight: 400;
+  font-size: 15px;
   transition: border-color 170ms, box-shadow 170ms;
 }
 
@@ -86,7 +88,7 @@
 
 .login-form input::placeholder {
   color: #8b97a7;
-  opacity: 1;
+  font-size: 14px;
 }
 
 .login-form input:focus {
@@ -127,26 +129,23 @@
 }
 
 .login-feedback {
-  color: #9a282b;
-  font-size: 14px;
-  overflow-wrap: anywhere;
-}
-
-.login-feedback:empty {
-  display: none;
+  min-height: 22px;
+  color: #b23b3b;
+  font-size: 13px;
 }
 
 .login-submit {
   width: 100%;
-  min-height: 40px;
+  height: 44px;
   border: 1px solid #2c549c;
   border-radius: 999px;
   background: #2c549c;
   color: #ffffff;
-  font-size: 16px;
+  font-size: 15px;
   font-weight: 600;
+  letter-spacing: 0.08em;
   text-align: center;
-  box-shadow: 0 6px 16px -9px rgba(44, 84, 156, 0.6);
+  box-shadow: 0 8px 20px -10px rgba(44, 84, 156, 0.6);
   transition: background-color 170ms, border-color 170ms, transform 160ms, box-shadow 170ms;
 }
 
@@ -154,36 +153,28 @@
   background: #1f3f76;
   border-color: #1f3f76;
   transform: translateY(-1px);
-  box-shadow: 0 10px 20px -9px rgba(31, 63, 118, 0.65);
+  box-shadow: 0 12px 24px -10px rgba(31, 63, 118, 0.65);
 }
 
 .login-submit:disabled {
-  opacity: 0.55;
+  opacity: 0.65;
   cursor: default;
 }
 
-.demo-credentials {
-  border-top: 1px solid #e0e5ec;
-  padding-top: 11px;
-}
-
-.demo-fill {
-  display: inline-flex;
-  align-items: center;
-  padding: 5px 0;
-  border: 0;
-  background: transparent;
-  color: #2c549c;
-  font-size: 14px;
-  font-weight: 600;
-}
-
-.demo-fill:hover {
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
-
 .login-panel [role="alert"] p {
+  margin-bottom: 18px;
   color: #384554;
   overflow-wrap: anywhere;
+}
+
+.login-panel footer {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #566476;
+  font-size: 12.5px;
+  gap: 6px;
+  margin-top: 22px;
+  padding-top: 16px;
+  border-top: 1px solid #e0e5ec;
 }
