@@ -68,15 +68,47 @@ export async function fetchCaseDetail(caseId) {
   return parseJsonOrThrow(res, "读取案例原档失败");
 }
 
-export async function fetchMaterials(params = {}) {
+export async function fetchMaterialAssetsSummary() {
+  const res = await businessRequest(`${API_BASE}/materials/assets_summary`);
+  return parseJsonOrThrow(res, "获取多模态物料统计失败");
+}
+
+export async function fetchMaterialDocs(params = {}) {
   const sp = new URLSearchParams();
   Object.entries(params).forEach(([k, v]) => {
     if (v !== undefined && v !== null && v !== "") {
       sp.set(k, String(v));
     }
   });
-  const res = await businessRequest(`${API_BASE}/materials?${sp.toString()}`);
-  return parseJsonOrThrow(res, "检索物料库失败");
+  const res = await businessRequest(`${API_BASE}/materials/docs?${sp.toString()}`);
+  return parseJsonOrThrow(res, "检索官方物料文档失败");
+}
+
+export async function fetchMaterialDocDetail(filename) {
+  const res = await businessRequest(`${API_BASE}/materials/doc_detail/${encodeURIComponent(filename)}`);
+  return parseJsonOrThrow(res, "读取官方文档全文失败");
+}
+
+export async function fetchMaterialPosters(params = {}) {
+  const sp = new URLSearchParams();
+  Object.entries(params).forEach(([k, v]) => {
+    if (v !== undefined && v !== null && v !== "" && v !== false) {
+      sp.set(k, String(v));
+    }
+  });
+  const res = await businessRequest(`${API_BASE}/materials/posters?${sp.toString()}`);
+  return parseJsonOrThrow(res, "检索海报长图失败");
+}
+
+export async function searchPostersByImage(file, hint = "") {
+  const form = new FormData();
+  form.append("file", file);
+  if (hint) form.append("hint", hint);
+  const res = await businessRequest(`${API_BASE}/materials/search_by_image`, {
+    method: "POST",
+    body: form,
+  });
+  return parseJsonOrThrow(res, "以图搜海报失败");
 }
 
 export async function sendChat(message, conversationId) {
@@ -138,6 +170,16 @@ export async function sendChatStream(message, conversationId, handlers) {
   }
 }
 
+export async function parseCaseFile(file) {
+  const form = new FormData();
+  form.append("file", file);
+  const res = await businessRequest(`${API_BASE}/parse_case_file`, {
+    method: "POST",
+    body: form,
+  });
+  return parseJsonOrThrow(res, "多模态文件解析失败");
+}
+
 export async function previewCase(rawText) {
   const res = await businessRequest(API_BASE + "/preview_case", {
     method: "POST",
@@ -147,11 +189,11 @@ export async function previewCase(rawText) {
   return parseJsonOrThrow(res, "无法预览");
 }
 
-export async function addCase(rawText) {
+export async function addCase(rawText, mediaToken = null) {
   const res = await businessRequest(`${API_BASE}/add_case`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ raw_text: rawText }),
+    body: JSON.stringify({ raw_text: rawText, media_token: mediaToken || null }),
   });
   return parseJsonOrThrow(res, "入库失败");
 }

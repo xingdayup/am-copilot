@@ -4,11 +4,13 @@ import re
 from collections import Counter
 from functools import lru_cache
 
+from app.config import get_settings
 from app.database import get_conn, get_db_path
 from app.knowledge import clean_source, names, passages
+from app.llm_client import rerank_documents
 from app.normalize import tokenize_bigrams
-from app.rank import parse_rank_filter
-from app.retrieval.index import load_hybrid_index
+from app.rank import RANK_ORDER, parse_rank_filter
+from app.retrieval.index import load_dense_index
 
 
 FILLER = re.compile(
@@ -101,6 +103,39 @@ def persons(rows, name):
     return [(r, name) for r in rows if name in r["members"]], []
 
 
+_STRICT_ONLY_RE = re.compile(r"只看(?!不)|只要|仅看|仅限|只查|只找|必须(?:是|为|满足)|严格(?:按|筛选|限定)")
+_DEDUP_STRIP_RE = re.compile(r"[\s《》【】\[\]()（）\-－—·•*#:：、,，.。;；!！?？\"'“”‘’]+")
+
+
+def _norm_dedup(text: str) -> str:
+    return _DEDUP_STRIP_RE.sub("", (text or "").lower())
+
+
+def _is_near_duplicate(text_a: str, text_b: str) -> bool:
+    a, b = _norm_dedup(text_a), _norm_dedup(text_b)
+    if not a or not b:
+        return False
+    if a == b:
+        return True
+    shorter, longer = (a, b) if len(a) <= len(b) else (b, a)
+    if len(shorter) >= 14 and shorter in longer:
+        return True
+    bg_a = {a[i:i + 2] for i in range(len(a) - 1)}
+    bg_b = {b[i:i + 2] for i in range(len(b) - 1)}
+    if not bg_a or not bg_b:
+        return False
+    jaccard = len(bg_a & bg_b) / len(bg_a | bg_b)
+    return jaccard >= 0.65
+
+
+def _case_title_key(row) -> tuple:
+    leader = (row.get("leader") or "").strip()
+    title = _norm_dedup(row.get("title") or "").removesuffix("案例")
+    if leader and len(title) >= 4:
+        return (leader, title)
+    return ()
+
+
 def shortlist(rows, weighted, parts, vec, person="", text="", limit=5):
     pool = []
     for r in rows:
@@ -123,13 +158,19 @@ def shortlist(rows, weighted, parts, vec, person="", text="", limit=5):
             score += .7
         pool.append((score, r))
     pool.sort(key=lambda p: -p[0])
-    picked, rest, seen = [], [], set()
+    picked, rest, seen_intro, seen_title = [], [], set(), set()
     for score, row in pool:
-        key = (row["intro"] or "")[:380] or row["id"]
-        if key in seen:
+        intro_key = (row["intro"] or "")[:380] or row["id"]
+        title_key = _case_title_key(row)
+        if title_key and title_key in seen_title:
+            # Exact same leader + normalized title is a duplicate archive copy; never pad it back.
+            continue
+        if intro_key in seen_intro:
             rest.append((score, row))
         else:
-            seen.add(key)
+            seen_intro.add(intro_key)
+            if title_key:
+                seen_title.add(title_key)
             picked.append((score, row))
     return (picked + rest)[:limit]
 
@@ -205,10 +246,21 @@ def read_passages(row, query, weights, subject="", limit=3, prefer_actions=False
                 "evidence_quote": quote, "perspective": "原文", "has_full_text": bool(row["has_full_text"]),
             }))
     candidates.sort(key=lambda p: -p[0])
-    selected = [e for _, e in candidates[:limit]]
+    selected = []
+    for _, cand in candidates:
+        if any(_is_near_duplicate(cand["evidence_quote"], prev["evidence_quote"]) for prev in selected):
+            continue
+        selected.append(cand)
+        if len(selected) >= limit:
+            break
     # On a general profile request keep a substantive body excerpt alongside the summary.
     if subject and not parts and len(selected) == limit and all(e["field"] == "intro" for e in selected):
-        body = next((e for _, e in candidates if e["field"] == "content" and len(e["evidence_quote"]) >= 24), None)
+        body = next(
+            (e for _, e in candidates
+             if e["field"] == "content" and len(e["evidence_quote"]) >= 24
+             and not any(_is_near_duplicate(e["evidence_quote"], prev["evidence_quote"]) for prev in selected[:-1])),
+            None,
+        )
         if body:
             selected[-1] = body
     return selected
@@ -244,6 +296,72 @@ def _model_search_text(plan, raw_text, people, compare, hf):
     return merged.strip()
 
 
+async def _dense_scores(search_text, scope, seg_ids, has_constraints):
+    vec, degraded = {}, False
+    if not scope:
+        return vec, degraded
+    allowed_seg_ids = None
+    if has_constraints:
+        scope_case_ids = {r["id"] for r in scope}
+        allowed_seg_ids = {sid for sid, cid in seg_ids.items() if cid in scope_case_ids}
+    if allowed_seg_ids is None or allowed_seg_ids:
+        dense = await load_dense_index()
+        try:
+            for pos, sid in enumerate(await dense.search(search_text, k=15, allowed_ids=allowed_seg_ids)):
+                vec.setdefault(seg_ids.get(sid), 4 / (1 + .25 * pos))
+        except Exception:
+            degraded = True
+    return vec, degraded
+
+
+async def _rerank_candidates(query, candidates, weighted, parts, terms, constraints, relaxed_info):
+    """Cross-encoder reranking over Top-10 candidates via dedicated /rerank model (e.g. Qwen3-Reranker)."""
+    if not get_settings().rerank_gateway.enabled or len(candidates) <= 2:
+        return candidates[:5], False, []
+
+    rerank_query = query
+    if terms:
+        gloss = "；".join(f"{t['term']}={t['meaning']}" for t in terms[:4] if t.get("term") and t.get("meaning"))
+        if gloss:
+            rerank_query = f"{query}（术语参考：{gloss}）"
+
+    docs = []
+    for _, row, subject, _ in candidates:
+        preview_spans = read_passages(row, query, weighted, subject, limit=1, parts=parts)
+        snippet = preview_spans[0]["evidence_quote"][:180] if preview_spans else (row["intro"] or "")[:180]
+        rank_idx = row.get("rank_idx") or 0
+        rank_label = (
+            f"{row['rank_current']}(第{rank_idx}/{len(RANK_ORDER)}级)"
+            if row.get("rank_current") and rank_idx > 0
+            else (row.get("rank_current") or "")
+        )
+        loc = "·".join(s for s in (row.get("city"), row.get("city_tier")) if s)
+        profile = " | ".join(s for s in (subject or row.get("leader"), loc, rank_label) if s)
+        docs.append(f"《{(row.get('title') or '')[:60]}》{('（' + profile + '）') if profile else ''}：{snippet}")
+
+    try:
+        scored = await rerank_documents(rerank_query, docs, top_n=len(docs))
+        if not scored:
+            return candidates[:5], False, []
+        top_score = scored[0][1]
+        kept_indices = []
+        for idx, rel in scored:
+            # When strong topic hits exist (top_score >= 0.4), drop clearly off-topic tangents (< 0.05)
+            if top_score >= 0.4 and rel < 0.05 and len(kept_indices) >= 2:
+                continue
+            kept_indices.append(idx)
+            if len(kept_indices) >= 5:
+                break
+        if not kept_indices:
+            return candidates[:5], False, []
+        kept_set = set(kept_indices)
+        reordered = [candidates[i] for i in kept_indices]
+        dropped = [candidates[i][1]["id"] for i in range(len(candidates)) if i not in kept_set]
+        return reordered, True, dropped
+    except Exception:
+        return candidates[:5], False, []
+
+
 async def retrieve_cases(plan, log):
     rows, seg_ids, df = snapshot()
     hf, query, intent = plan["hard_filters"], plan["query"], plan["intent"]
@@ -266,7 +384,8 @@ async def retrieve_cases(plan, log):
         rows = [r for r in rows if any(title in (r["title"] or "") for title in named_titles)]
     constraints = {k: hf[k] for k in ("rank", "city", "city_tier") if hf.get(k)}
     scope = [r for r in rows if filters_match(r, constraints)]
-    terms = [x for x in plan.get("terms", []) if x["meaning"] not in (hf.get("rank") or "")]
+    all_terms = plan.get("terms") or []
+    terms = [x for x in all_terms if x["meaning"] not in (hf.get("rank") or "")]
     model_text = _model_search_text(plan, query, people, compare, hf)
     model_weights = query_terms(model_text, terms) if model_text else {}
     if model_weights and any(df[k] for k in model_weights):
@@ -284,21 +403,11 @@ async def retrieve_cases(plan, log):
         weights = {}
     weighted = {t: w * math.log(1 + (len(rows)+1) / (1 + df[t])) for t, w in weights.items()}
     for token in re.findall(r"[一二三四五六七八九十]+[张个类项步种]\w|\d+后|\d+分|重启|踩坑|创办人家族", text):
-        if any(token in (r["intro"] or "") + (r["content"] or "") for r in scope):
+        if any(token in (r["intro"] or "") + (r["content"] or "") for r in (scope or rows)):
             weighted[token] = 24
     vec, degraded = {}, False
     if not people and not hf.get("case_ids") and weights and not compare and scope:
-        allowed_seg_ids = None
-        if constraints:
-            scope_case_ids = {r["id"] for r in scope}
-            allowed_seg_ids = {sid for sid, cid in seg_ids.items() if cid in scope_case_ids}
-        if allowed_seg_ids is None or allowed_seg_ids:
-            index = await load_hybrid_index()
-            try:
-                for pos, sid in enumerate(await index.dense.search(search_text, k=15, allowed_ids=allowed_seg_ids)):
-                    vec.setdefault(seg_ids.get(sid), 4 / (1 + .25 * pos))
-            except Exception:
-                degraded = True
+        vec, degraded = await _dense_scores(search_text, scope, seg_ids, bool(constraints))
 
     topics = []
     if not people and not compare and not hf.get("case_ids"):
@@ -310,7 +419,19 @@ async def retrieve_cases(plan, log):
                     for cid, hits in conn.execute(
                         f"SELECT case_id,count(distinct topic) FROM evidence_topics WHERE topic IN ({','.join('?' * len(topics))}) GROUP BY case_id", topics):
                         vec[cid] = vec.get(cid, 0) + 2 * hits
+
+    has_topic_signal = bool(weights and any(df[k] for k in weights))
+    can_rerank = (
+        get_settings().rerank_gateway.enabled
+        and not people
+        and not compare
+        and not hf.get("case_ids")
+        and has_topic_signal
+    )
+    shortlist_k = 10 if can_rerank else 5
+
     ranked, missing, ambiguous, requested_groups = [], [], [], []
+    relaxed_info = None
     if people:
         for p in people[:3]:
             matched, options = persons(scope, p)
@@ -325,8 +446,46 @@ async def retrieve_cases(plan, log):
             w = query_terms(phrase)
             side = shortlist(scope, w, focus(phrase).split(), vec, limit=3) if w else []
             ranked.append([(s, r, "", phrase) for s, r in side])
-    elif (weights and any(df[k] for k in weights)) or hf.get("case_ids") or constraints:
-        ranked = [[(s, r, "", "") for s, r in shortlist(scope, weighted, parts, vec)]]
+    elif has_topic_signal or hf.get("case_ids") or constraints:
+        strict_side = shortlist(scope, weighted, parts, vec, limit=shortlist_k)
+        # Strict-first + transparent soft relaxation:
+        # Only when strict matches == 0 AND the user asked a substantive business question
+        # AND did not explicitly demand strict-only filtering.
+        if (
+            not strict_side
+            and constraints
+            and has_topic_signal
+            and not hf.get("case_ids")
+            and not named_titles
+            and not _STRICT_ONLY_RE.search(query)
+        ):
+            steps = []
+            if "rank" in constraints and any(k in constraints for k in ("city", "city_tier")):
+                steps.append({"rank": constraints["rank"]})
+                steps.append({k: v for k, v in constraints.items() if k != "rank"})
+            steps.append({})
+            for kept in steps:
+                cand_scope = rows if not kept else [r for r in rows if filters_match(r, kept)]
+                if not cand_scope:
+                    continue
+                cand_vec = dict(vec)
+                if not scope:
+                    dense_v, dense_deg = await _dense_scores(search_text, cand_scope, seg_ids, bool(kept))
+                    for cid, sc in dense_v.items():
+                        cand_vec[cid] = cand_vec.get(cid, 0) + sc
+                    degraded = degraded or dense_deg
+                relaxed_side = shortlist(cand_scope, weighted, parts, cand_vec, limit=shortlist_k)
+                if relaxed_side:
+                    strict_side = relaxed_side
+                    dropped_vals = [v for k, v in constraints.items() if k not in kept]
+                    relaxed_info = {
+                        "from": dict(constraints),
+                        "kept": dict(kept),
+                        "dropped": dropped_vals,
+                    }
+                    break
+
+        ranked = [[(s, r, "", "") for s, r in strict_side]]
         facets = list(dict.fromkeys(re.findall(r"(?:^|[、，,和与及])([一-龥]{2,6}?群)(?=[、，,和与及]|分别|各自|$)", query)))
         if len(facets) >= 2:
             # Require actionable evidence within each named group. A title or tag is insufficient.
@@ -351,20 +510,38 @@ async def retrieve_cases(plan, log):
                     ranked.append([(score, row, "", facet)])
                     used.add(row["id"])
     picked, seen = [], set()
-    for i in range(5):
+    max_pick = shortlist_k if (can_rerank and not requested_groups) else 5
+    for i in range(max_pick):
         for side in ranked:
             if i < len(side):
                 item = side[i]
                 if requested_groups or item[1]["id"] not in seen:
                     picked.append(item)
                     seen.add(item[1]["id"])
-    picked = picked[:5]
-    log.append({"tool": "lookup_leader_cases" if people else "search_cases",
-                "params": {"query": search_text, "topics": topics, "people": people, "filters": constraints, "top_k": 5,
-                           "terms": list(weights), "case_ids": hf.get("case_ids", [])},
-                "result": [{"case_id": r["id"], "score": round(s, 2), "subject": subject,
-                            "side": side} for s,r,subject,side in picked],
-                "degraded_bm25": degraded, "missing": missing, "ambiguous": ambiguous})
+    picked = picked[:max_pick]
+
+    reranked, rerank_dropped = False, []
+    if can_rerank and not requested_groups and len(picked) > 2:
+        picked, reranked, rerank_dropped = await _rerank_candidates(
+            query, picked, weighted, parts, all_terms, constraints, relaxed_info,
+        )
+    else:
+        picked = picked[:5]
+
+    tool_entry = {
+        "tool": "lookup_leader_cases" if people else "search_cases",
+        "params": {"query": search_text, "topics": topics, "people": people, "filters": constraints, "top_k": 5,
+                   "terms": list(weights), "case_ids": hf.get("case_ids", [])},
+        "result": [{"case_id": r["id"], "score": round(s, 2), "subject": subject,
+                    "side": side} for s, r, subject, side in picked],
+        "degraded_bm25": degraded, "missing": missing, "ambiguous": ambiguous,
+    }
+    if relaxed_info:
+        tool_entry["filter_relaxed"] = relaxed_info
+    if reranked:
+        tool_entry["reranked"] = True
+        tool_entry["rerank_dropped"] = rerank_dropped
+    log.append(tool_entry)
     meta, evidence, details = [], [], []
     # Detail lookup is batched and scoped to the IDs which survived ranking.
     ids = [row["id"] for _,row,_,_ in picked if row["has_full_text"]]
@@ -377,7 +554,12 @@ async def retrieve_cases(plan, log):
         row = dict(row, content=bodies.get(row["id"], ""))
         fields = ("title", "leader", "city", "city_tier", "rank_idx", "rank_current", "has_full_text", "doc_type")
         item = {k: row[k] for k in fields}
-        item.update(case_id=row["id"], leader=subject or row["leader"], members=row["members"])
+        item.update(
+            case_id=row["id"],
+            leader=subject or row["leader"],
+            members=row["members"],
+            filter_relaxed=bool(relaxed_info),
+        )
         if not any(c["case_id"] == row["id"] for c in meta):
             meta.append(item)
         if row["has_full_text"] and row["id"] not in details:
@@ -400,7 +582,21 @@ async def retrieve_cases(plan, log):
     note = ""
     if constraints:
         desc = "、".join(constraints.values())
-        note = f"已按「{desc}」严格筛选（只采信档案中明确标注的职级与城市，未擅自放宽条件）。"
+        if relaxed_info:
+            dropped_desc = "、".join(relaxed_info["dropped"])
+            kept_desc = "、".join(relaxed_info["kept"].values())
+            if kept_desc:
+                note = (
+                    f"库里暂未收录同时标注「{desc}」且直接涉及该主题的案例，"
+                    f"已保留「{kept_desc}」并放宽「{dropped_desc}」，为你补充以下可迁移参考（各案例真实城市与职级已标明）。"
+                )
+            else:
+                note = (
+                    f"库里暂未收录同时标注「{desc}」且直接涉及该主题的案例，"
+                    f"已保留核心业务问题并放宽「{dropped_desc}」条件，为你补充以下可迁移参考（各案例真实城市与职级已标明）。"
+                )
+        else:
+            note = f"已按「{desc}」严格筛选（只采信档案中明确标注的职级与城市，未擅自放宽条件）。"
     event = re.search(r"工作坊|研讨会|分享会", query)
     if people and event and not any(
             event[0] in ((r["title"] or "") + (r["intro"] or "")) for _,r,_,_ in picked):
@@ -410,8 +606,15 @@ async def retrieve_cases(plan, log):
         if uncovered:
             note += "库里暂时没有找到足以说明「" + "、".join(uncovered) + "」具体做法的独立片段。"
     if missing:
-        note += "库里目前未能唯一确认「" + "、".join(missing) + "」的档案，方便的话可以补充完整姓名或所在城市。"
         if ambiguous:
-            note += "同姓的领导人有：" + "、".join(ambiguous[:5]) + "，你指的可能是哪一位？"
+            note += (
+                "库里目前未能唯一确认「" + "、".join(missing) + "」的档案，请补充完整姓名或所在城市。"
+                "同姓的领导人有：" + "、".join(ambiguous[:5]) + "，你指的可能是哪一位？"
+            )
+        else:
+            note += (
+                "库里目前暂未收录「" + "、".join(missing) + "」的档案，请核对姓名或补充所在城市；"
+                "如果想了解相关主题的通用做法，也可以直接按主题提问。"
+            )
     return meta, evidence, note, degraded
 

@@ -1,4 +1,3 @@
-import AttachmentLink from "./AttachmentLink";
 import { useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
@@ -8,14 +7,17 @@ import {
   ChevronRight,
   Code2,
   Copy,
+  Download,
+  ExternalLink,
   FileText,
-  Paperclip,
+  Image as ImageIcon,
   X,
 } from "lucide-react";
 import { fetchCaseDetail } from "../api";
 import { DOC_TYPE_LABELS, INTENT_META, STRATEGY_LABELS } from "../data/presets";
 import { extractCitations, sourceQuotes } from "../utils/parseAnswer";
 import CaseTextView from "./CaseTextView";
+import CaseMediaGallery from "./CaseMediaGallery";
 
 const FILTER_LABELS = {
   city: "指定属地",
@@ -340,37 +342,8 @@ export default function EvidenceDossier({
                   </div>
                 )}
 
-                {/* Linked Materials */}
-                {caseDetail.materials?.length > 0 && (
-                  <div className="space-y-2">
-                    <div className="text-[12.5px] font-bold" style={{ color: "var(--ink)" }}>
-                      关联 CMS 物料 ({caseDetail.materials.length})
-                    </div>
-                    {caseDetail.materials.map((m) => (
-                      <div
-                        key={m.id}
-                        className="rounded-xl p-3 text-[12.5px] space-y-1.5"
-                        style={{
-                          background: "var(--accent-soft)",
-                          border: "1px solid var(--accent-line)",
-                        }}
-                      >
-                        <div className="font-semibold" style={{ color: "var(--ink)" }}>
-                          {m.material_title}
-                        </div>
-                        <div
-                          className="flex items-center gap-2 text-[11.5px] font-mono"
-                          style={{ color: "var(--accent-hover)" }}
-                        >
-                          <Paperclip size={11.5} />
-                          <span>{m.attachment_count} 个附件</span>
-                          {m.attachment_types?.length > 0 && (
-                            <span>· {m.attachment_types.join(" / ").toUpperCase()}</span>
-                          )}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
+                {caseDetail.media?.length > 0 && (
+                  <CaseMediaGallery items={caseDetail.media} compact />
                 )}
 
                 {/* Original Text Preview / Full Toggle */}
@@ -499,54 +472,84 @@ export default function EvidenceDossier({
             {materials.length > 0 && (
               <div className="space-y-2.5 pt-4" style={{ borderTop: "1px solid var(--line)" }}>
                 <div className="text-[12.5px] font-bold" style={{ color: "var(--ink)" }}>
-                  相关物料 ({materials.length})
+                  官方物料库 ({materials.length})
                 </div>
                 <div className="space-y-2.5">
-                  {materials.map((m, idx) => (
-                    <div
-                      key={m.id || idx}
-                      className="rounded-xl p-3.5 space-y-1.5"
-                      style={{
-                        background: "var(--bg)",
-                        border: "1px solid var(--line)",
-                      }}
-                    >
-                      <div className="text-[13.5px] font-semibold leading-snug" style={{ color: "var(--accent)" }}>
-                        {m.material_title}
-                      </div>
-                      {m.snippet && (
-                        <p
-                          className="text-[12.5px] leading-relaxed line-clamp-2"
-                          style={{ color: "var(--ink-2)" }}
-                        >
-                          {m.snippet}
-                        </p>
-                      )}
+                  {materials.map((m, idx) => {
+                    const isPoster = m.kind === "poster";
+                    return (
                       <div
-                        className="flex items-center justify-between gap-2 pt-1 text-[11.5px] font-mono"
-                        style={{ color: "var(--ink-3)" }}
+                        key={m.id || idx}
+                        className="rounded-xl p-3.5 space-y-2"
+                        style={{
+                          background: "var(--bg)",
+                          border: "1px solid var(--line)",
+                        }}
                       >
-                        <span className="inline-flex items-center gap-1">
-                          <Paperclip size={11.5} />
-                          {m.attachment_count ?? 0} 个附件
-                          {m.attachment_types?.length
-                            ? ` · ${m.attachment_types.join("/").toUpperCase()}`
-                            : ""}
-                        </span>
-                        {m.case_id && <span>关联 {m.case_id}</span>}
-                      </div>
-                      {m.attachments?.filter((a) => a.name || a.link).length > 0 && (
-                        <div className="pt-1.5 space-y-1">
-                          {m.attachments
-                            .filter((a) => a.name || a.link)
-                            .slice(0, 3)
-                            .map((att, aIdx) => (
-                              <AttachmentLink key={aIdx} file={att} />
-                            ))}
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="text-[13.5px] font-semibold leading-snug" style={{ color: "var(--accent)" }}>
+                            {m.material_title}
+                          </div>
+                          <span className="am-page-tag uppercase font-mono shrink-0" style={{ fontSize: "10px" }}>
+                            {isPoster ? "海报" : (m.ext || "DOC")}
+                          </span>
                         </div>
-                      )}
-                    </div>
-                  ))}
+                        {isPoster && m.thumb_url && (
+                          <a href={m.full_url || m.thumb_url} target="_blank" rel="noreferrer" className="block">
+                            <img
+                              src={m.thumb_url}
+                              alt={m.material_title}
+                              className="w-full max-h-40 object-cover object-top rounded-lg"
+                              style={{ border: "1px solid var(--line)" }}
+                            />
+                          </a>
+                        )}
+                        {m.snippet && (
+                          <p
+                            className="text-[12.5px] leading-relaxed line-clamp-3"
+                            style={{ color: "var(--ink-2)" }}
+                          >
+                            {m.snippet}
+                          </p>
+                        )}
+                        <div
+                          className="flex items-center justify-between gap-2 pt-1 text-[11.5px]"
+                          style={{ color: "var(--ink-3)" }}
+                        >
+                          <span className="inline-flex items-center gap-1 truncate">
+                            {isPoster ? <ImageIcon size={11.5} /> : <FileText size={11.5} />}
+                            {isPoster
+                              ? `${m.width || 0}×${m.height || 0}${m.is_long_image ? " · 竖版长图" : ""}`
+                              : m.matched_locators?.length
+                                ? `命中 ${m.hit_count || m.matched_locators.length} 处 · ${m.matched_locators.slice(0, 2).join(" / ")}`
+                                : "官方完整文件"}
+                          </span>
+                          {isPoster && m.full_url ? (
+                            <a
+                              href={m.full_url}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex items-center gap-1 font-semibold shrink-0"
+                              style={{ color: "var(--accent)" }}
+                            >
+                              <ExternalLink size={11.5} />
+                              <span>看原图</span>
+                            </a>
+                          ) : m.download_url ? (
+                            <a
+                              href={m.download_url}
+                              download
+                              className="inline-flex items-center gap-1 font-semibold shrink-0"
+                              style={{ color: "var(--accent)" }}
+                            >
+                              <Download size={11.5} />
+                              <span>下载原件</span>
+                            </a>
+                          ) : null}
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
             )}
@@ -718,10 +721,16 @@ export default function EvidenceDossier({
                               color:
                                 retrieveStep.detail.filter_mode === "strict"
                                   ? "var(--ok)"
-                                  : "var(--ink-3)",
+                                  : retrieveStep.detail.filter_mode === "relaxed"
+                                    ? "var(--accent)"
+                                    : "var(--ink-3)",
                             }}
                           >
-                            {retrieveStep.detail.filter_mode === "strict" ? "严格命中" : "无严格匹配"}
+                            {retrieveStep.detail.filter_mode === "strict"
+                              ? "严格命中"
+                              : retrieveStep.detail.filter_mode === "relaxed"
+                                ? "已透明软降级"
+                                : "无严格匹配"}
                           </span>
                         </div>
                       )}
@@ -735,9 +744,9 @@ export default function EvidenceDossier({
                             search_cases: "检索案例",
                             get_case_detail: "读取案例详情",
                             web_search: "查找公开行业参考",
-                            search_materials: "检索物料",
-                            get_material_detail: "读取物料详情",
+                            search_material_library: "检索官方物料库",
                           }[call.tool] || call.tool}
+                          {call.reranked ? "（已精排）" : ""}
                           {call.error ? " · 调用失败" : ` · ${call.result?.length ?? 0} 条`}
                         </summary>
                         <pre className="text-[11px] whitespace-pre-wrap break-all pt-2" style={{ color: "var(--ink-3)" }}>

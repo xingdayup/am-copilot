@@ -18,7 +18,8 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from app.database import init_db
-from app.wiki import compile_wiki, get_wiki_dir, lint_wiki
+from app.wiki_compiler import compile_wiki, lint_wiki
+from app.wiki_store import get_wiki_dir
 
 
 def main() -> int:

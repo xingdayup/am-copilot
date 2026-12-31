@@ -32,6 +32,7 @@ class ChatResponse(BaseModel):
 
 class AddCaseRequest(BaseModel):
     raw_text: str
+    media_token: Optional[str] = None
 
 
 class AddCaseResponse(BaseModel):

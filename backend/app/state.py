@@ -1,7 +1,6 @@
-import json
 import uuid
 from dataclasses import dataclass, field
-from typing import Dict, Any, Optional, List
+from typing import Any, Dict, List, Optional
 
 
 @dataclass
@@ -9,7 +8,6 @@ class Conversation:
     conversation_id: str
     turns: List[Dict[str, Any]] = field(default_factory=list)
     last_diagnosis: Optional[Dict] = None
-    read_cases: List[str] = field(default_factory=list)
 
 
 class ConversationStore:

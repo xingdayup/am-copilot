@@ -3,7 +3,6 @@ import json
 import re
 import sqlite3
 from functools import lru_cache
-from pathlib import Path
 
 from openpyxl import load_workbook
 

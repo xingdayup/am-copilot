@@ -9,7 +9,6 @@ from pathlib import Path
 from app.config import get_settings
 from app.database import format_embedding_status, get_db_path, inspect_embedding_status
 from app.ingestion import rebuild_embeddings
-from app.material_index import build_material_index, index_sections
 from app.knowledge import compile_evidence
 
 
@@ -59,7 +58,7 @@ def reindex_embeddings(target=None, batch_size: int = 10):
     return result
 
 
-def prepare(target=None, cms_only=False):
+def prepare(target=None):
     path = Path(get_db_path()).resolve()
     if not path.is_file():
         raise FileNotFoundError(path)
@@ -71,11 +70,7 @@ def prepare(target=None, cms_only=False):
         src.backup(dest)
     with sqlite3.connect(copy if target else path) as conn:
         conn.execute("BEGIN IMMEDIATE")
-        workbook = get_settings().data_dir / "other.xlsx"
-        if cms_only or (workbook.exists() and conn.execute("SELECT 1 FROM materials LIMIT 1").fetchone()):
-            print("CMS source rows", index_sections(conn, build_material_index(workbook)))
-        if not cms_only:
-            print("new extractive cards", compile_evidence(conn))
+        print("new extractive cards", compile_evidence(conn))
         for sql in [
             "SELECT count(*),count(distinct case_id) FROM segments",
             "SELECT count(*),count(distinct case_id) FROM experiences",
@@ -92,7 +87,6 @@ def prepare(target=None, cms_only=False):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--copy", type=Path, help="migrate an isolated copy instead")
-    parser.add_argument("--cms-only", action="store_true", help="preserve case evidence and refresh CMS row locations")
     parser.add_argument("--reindex-embeddings", action="store_true",
                         help="recompute all segment vectors with the configured embedding model")
     parser.add_argument("--batch-size", type=int, default=10, help="batch size for --reindex-embeddings")
@@ -100,5 +94,5 @@ if __name__ == "__main__":
     if args.reindex_embeddings:
         reindex_embeddings(args.copy, batch_size=args.batch_size)
     else:
-        prepare(args.copy, args.cms_only)
+        prepare(args.copy)
 

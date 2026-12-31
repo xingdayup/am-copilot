@@ -1,20 +1,14 @@
-import csv
 import json
-import os
 import re
-import pickle
-from collections import Counter, defaultdict
 from pathlib import Path
 
 import pandas as pd
-import numpy as np
 
 from app.config import get_settings
 from app.database import get_conn, get_index_meta, init_db, inspect_embedding_status, set_embedding_meta
 from app.llm_client import chat_completion, get_embedding
 from app.normalize import normalize_leader_field
-from app.retrieval.bm25 import BM25Index
-from app.retrieval.index import reset_hybrid_index_cache
+from app.retrieval.index import reset_dense_index_cache
 from app.segmentation import classify_doc_type, split_case
 
 
@@ -229,7 +223,7 @@ def save_embeddings(ids, vectors, model: str | None = None, replace_all: bool = 
         if normalized_model:
             set_embedding_meta(conn, normalized_model, size)
         conn.commit()
-    reset_hybrid_index_cache()
+    reset_dense_index_cache()
 
 
 async def rebuild_embeddings(batch_size: int = 10, on_progress=None) -> dict:
@@ -281,20 +275,6 @@ async def rebuild_embeddings(batch_size: int = 10, on_progress=None) -> dict:
     }
 
 
-def build_bm25_index(segment_ids: list, out_path: Path):
-    import pickle
-    from app.retrieval.bm25 import BM25Index
-    with get_conn() as conn:
-        rows = conn.execute(
-            "SELECT id, search_text FROM segments WHERE id IN (%s)" % ",".join("?" * len(segment_ids)),
-            segment_ids
-        ).fetchall()
-    index = BM25Index([r["search_text"] for r in rows])
-    with open(out_path, "wb") as f:
-        pickle.dump({"docs": [r["search_text"] for r in rows], "ids": [r["id"] for r in rows]}, f)
-    return index
-
-
 def preview_case(raw_text: str) -> dict:
     """Derive the exact profile used for admission without persisting or contacting a model."""
     from app.knowledge import metadata
@@ -327,6 +307,7 @@ async def add_case_from_text(raw_text: str) -> dict:
     leaders = normalize_leader_field(leader)
     case_id = "CASE" + uuid.uuid4().hex[:8].upper()
 
+    doc_type = "ppt" if "[第1页]" in text else "am_report"
     with get_conn() as conn:
         conn.execute("BEGIN IMMEDIATE")
         existing = conn.execute("SELECT id FROM cases WHERE content=? LIMIT 1", (text,)).fetchone()
@@ -335,11 +316,11 @@ async def add_case_from_text(raw_text: str) -> dict:
         conn.execute(
             "INSERT INTO cases (id, title, intro, content, leader, leaders, city, city_tier, rank_current, rank_idx, doc_type, article_title, has_full_text) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (case_id, title, text[:200], text, leader, json.dumps(leaders, ensure_ascii=False),
-             "", "", "", 0, "am_report", title, 1),
+             "", "", "", 0, doc_type, title, 1),
         )
         cur = conn.execute(
             "INSERT INTO segments (case_id, doc_type, segment_index, segment_title, text, search_text) VALUES (?,?,?,?,?,?)",
-            (case_id, "am_report", "1", title or "新增案例", text, f"{case_id} {title} {text}"),
+            (case_id, doc_type, "1", title or "新增案例", text, f"{case_id} {title} {text}"),
         )
         segment_id = cur.lastrowid
         conn.commit()
@@ -427,24 +408,5 @@ async def build_index():
             await build_embeddings(segment_ids)
         except Exception as exc:
             print("Using lexical index:", type(exc).__name__)
-    # Build BM25
-    build_bm25_index(segment_ids, settings.data_dir / "bm25.pkl")
-    # Build materials from other.xlsx if present
-    other_xlsx = settings.data_dir / "other.xlsx"
-    if other_xlsx.exists():
-        from app.material_index import persist_materials, link_cases_to_materials
-        n = persist_materials(str(other_xlsx))
-        links = link_cases_to_materials()
-        print(f"materials: {n} articles, {links} case-material links")
-    # Build dense index files
-    with get_conn() as conn:
-        rows = conn.execute(
-            "SELECT id, embedding FROM segments WHERE embedding IS NOT NULL AND id IN (%s) ORDER BY id" % ",".join("?" * len(segment_ids)),
-            segment_ids
-        ).fetchall()
-    ids = [r["id"] for r in rows]
-    embeddings = np.array([json.loads(r["embedding"]) for r in rows])
-    with open(settings.data_dir / "dense_ids.json", "w", encoding="utf-8") as f:
-        json.dump(ids, f, ensure_ascii=False)
-    np.save(settings.data_dir / "dense.npy", embeddings)
+    reset_dense_index_cache()
     print(f"Built index with {len(segment_ids)} segments and experiences.")

@@ -1,8 +1,9 @@
 import asyncio
 import json
+import re
 import ssl
 from contextlib import asynccontextmanager
-from typing import List
+from typing import List, Optional, Tuple
 from urllib.request import HTTPRedirectHandler, HTTPSHandler, ProxyHandler, Request, build_opener, getproxies_environment
 
 import httpx
@@ -11,6 +12,18 @@ from app.config import Gateway, get_settings
 
 
 RETRY_ATTEMPTS = 2
+
+
+def parse_llm_json(raw: str) -> dict:
+    """Parse a JSON object returned by an LLM, stripping optional markdown code fences."""
+    s = (raw or "").strip()
+    if s.startswith("```"):
+        s = re.sub(r"^```(?:json)?\s*", "", s)
+        s = re.sub(r"\s*```$", "", s)
+    data = json.loads(s)
+    if not isinstance(data, dict):
+        raise ValueError("LLM JSON response is not an object")
+    return data
 
 
 class _NoRedirect(HTTPRedirectHandler):
@@ -115,3 +128,61 @@ async def get_embedding(texts: List[str], timeout_seconds: float = 8.0) -> List[
     if any(not isinstance(v, list) or not v or len(v) != len(vectors[0]) for v in vectors):
         raise ValueError("Invalid embedding dimensions")
     return vectors
+
+
+async def vision_completion(
+    image_bytes: bytes,
+    mime_type: str,
+    prompt: str,
+    *,
+    temperature: float = 0.2,
+    timeout_seconds: float = 45.0,
+) -> str:
+    """Analyze a PPT slide image or poster using the optional VLM gateway (OpenAI-compatible vision API)."""
+    import base64
+
+    gateway = get_settings().vlm_gateway
+    if not gateway.enabled:
+        raise RuntimeError("vlm_offline")
+    b64 = base64.b64encode(image_bytes).decode("ascii")
+    payload = {
+        "model": gateway.model,
+        "temperature": temperature,
+        "messages": [
+            {
+                "role": "user",
+                "content": [
+                    {"type": "text", "text": prompt},
+                    {"type": "image_url", "image_url": {"url": f"data:{mime_type};base64,{b64}"}},
+                ],
+            }
+        ],
+    }
+    data = await asyncio.to_thread(_gateway_request, gateway, "/chat/completions", payload, timeout_seconds)
+    return (data["choices"][0]["message"]["content"] or "").strip()
+
+
+async def rerank_documents(
+    query: str,
+    documents: List[str],
+    *,
+    top_n: Optional[int] = None,
+    timeout_seconds: float = 10.0,
+) -> List[Tuple[int, float]]:
+    """Score candidate documents against query via dedicated /rerank cross-encoder API."""
+    gateway = get_settings().rerank_gateway
+    if not gateway.enabled or not documents:
+        raise RuntimeError("rerank_offline")
+    payload = {"model": gateway.model, "query": query, "documents": documents}
+    if top_n is not None:
+        payload["top_n"] = int(top_n)
+    data = await asyncio.to_thread(_gateway_request, gateway, "/rerank", payload, timeout_seconds)
+    results = data.get("results") or []
+    ranked: List[Tuple[int, float]] = []
+    for item in results:
+        idx = item.get("index")
+        score = item.get("relevance_score")
+        if isinstance(idx, int) and 0 <= idx < len(documents) and isinstance(score, (int, float)):
+            ranked.append((idx, float(score)))
+    ranked.sort(key=lambda x: -x[1])
+    return ranked

@@ -40,6 +40,12 @@ class Settings(BaseSettings):
     embedding_api_key: str = Field("", repr=False)
     embedding_base_url: str = ""
     embedding_model: str = "BAAI/bge-m3"
+    vlm_api_key: str = Field("", repr=False)
+    vlm_base_url: str = ""
+    vlm_model: str = ""
+    rerank_api_key: str = Field("", repr=False)
+    rerank_base_url: str = ""
+    rerank_model: str = ""
     log_level: str = "info"
     offline: bool = False
     enable_web_search: bool = False
@@ -63,6 +69,20 @@ class Settings(BaseSettings):
     @property
     def embedding_gateway(self) -> Gateway:
         return self._gateway(self.embedding_base_url, self.embedding_api_key, self.embedding_model)
+
+    @property
+    def vlm_gateway(self) -> Gateway:
+        """Optional vision-language model gateway for PPT slide charts & poster parsing."""
+        return Gateway(self.vlm_base_url.rstrip("/"), self.vlm_api_key, self.vlm_model, self.offline)
+
+    @property
+    def rerank_gateway(self) -> Gateway:
+        """Optional dedicated cross-encoder Reranker gateway (inherits chat url/key when omitted)."""
+        if not self.rerank_model:
+            return Gateway("", "", "", True)
+        base_url = (self.rerank_base_url or self.chat_gateway.base_url).rstrip("/")
+        api_key = self.rerank_api_key or self.chat_gateway.api_key
+        return Gateway(base_url, api_key, self.rerank_model, self.offline)
 
     @property
     def online(self) -> bool:

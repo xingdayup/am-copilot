@@ -33,10 +33,16 @@ def main():
             conn.execute("INSERT INTO cases VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)", (
                 f"CASE{i:06}", title, intro, body, name, json.dumps([name], ensure_ascii=False),
                 "", "", "", 0, "am_report" if body else "intro_only", "", int(bool(body))))
-        for i, title in enumerate(["读书会活动主持提纲", "营养早餐社群开场问题", "读书会活动邀请海报"]):
-            conn.execute("INSERT INTO materials(article_id,title,content,attachments) VALUES(?,?,?,?)", (
-                f"SAMPLE-{i+1}", title, title+"。历史活动演示样例，可用于设计讨论问题与安排主持人轮值。",
-                json.dumps([{"name": title + ".pptx", "type": "attachment", "link": ""}], ensure_ascii=False)))
+        for i, (fname, title, body_text) in enumerate([
+            ("sample_reading_club_guide.docx", "读书会活动主持提纲", "读书会活动主持提纲：包含破冰开场问题设计、领读员轮值表与会后新朋友跟进清单。"),
+            ("sample_breakfast_opener.pdf", "营养早餐社群开场问题", "营养早餐社群开场问题与21天轻量化打卡话术手册，适用于新朋友破冰。"),
+            ("sample_reading_poster_copy.pdf", "读书会活动邀请文案与指引", "读书会活动邀请说明与主视觉使用建议，适合老带新邀约场景。"),
+        ], 1):
+            conn.execute(
+                """INSERT INTO material_doc_chunks(article_id, article_title, asset_name, filename, ext, locator, text)
+                   VALUES(?, ?, ?, ?, ?, ?, ?)""",
+                (f"SAMPLE-{i}", title, title, fname, Path(fname).suffix.lstrip("."), "第 1 页", body_text),
+            )
         compile_evidence(conn)
     print(db)
 

@@ -4,7 +4,6 @@ import {
   Award,
   FileText,
   MapPin,
-  Paperclip,
   Plus,
   Search,
   User,
@@ -12,6 +11,7 @@ import {
 import { fetchCaseDetail, fetchCases, fetchTopics } from "../api";
 import { DOC_TYPE_LABELS } from "../data/presets";
 import CaseTextView from "./CaseTextView";
+import CaseMediaGallery from "./CaseMediaGallery";
 import TopicSelect from "./TopicSelect";
 
 export default function CaseArchiveView({ onAskAboutCase, onOpenAddCase }) {
@@ -395,28 +395,7 @@ export default function CaseArchiveView({ onAskAboutCase, onOpenAddCase }) {
               </div>
             )}
 
-            {detail.materials?.length > 0 && (
-              <div className="space-y-2">
-                <div className="text-[13px] font-bold" style={{ color: "var(--ink)" }}>
-                  关联物料 ({detail.materials.length})
-                </div>
-                {detail.materials.map((m) => (
-                  <div
-                    key={m.id}
-                    className="rounded-xl p-3 text-[12.5px] flex items-center justify-between gap-2"
-                    style={{ background: "var(--accent-soft)", border: "1px solid var(--accent-line)" }}
-                  >
-                    <span className="font-medium truncate" style={{ color: "var(--ink)" }}>
-                      {m.material_title}
-                    </span>
-                    <span className="font-mono text-[11.5px] shrink-0" style={{ color: "var(--accent-hover)" }}>
-                      <Paperclip size={11} className="inline mr-1" />
-                      {m.attachment_count}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            )}
+            {detail.media?.length > 0 && <CaseMediaGallery items={detail.media} />}
 
             <div className="space-y-2">
               <div className="text-[13px] font-bold" style={{ color: "var(--ink)" }}>

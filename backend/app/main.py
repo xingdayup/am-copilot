@@ -2,18 +2,34 @@ import json
 from contextlib import asynccontextmanager
 from typing import Optional
 
-from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import StreamingResponse
+from fastapi.responses import FileResponse, StreamingResponse
 
 from app import auth
 from app.config import get_settings
 from app.database import get_conn, init_db, inspect_embedding_status
 from app.ingestion import add_case_from_text, preview_case
-from app.material_index import get_materials_for_cases, search_materials, _summarize_attachments
+from app.material_multimodal import (
+    get_material_asset_counts,
+    get_material_doc_detail,
+    list_or_search_posters,
+    resolve_material_doc_path,
+    resolve_material_poster_path,
+    search_material_docs,
+    search_posters_by_image,
+)
 from app.models import ChatRequest, ChatResponse, AddCaseRequest, AddCaseResponse, WikiCompileRequest
+from app.multimodal import (
+    attach_staged_media,
+    list_case_media,
+    parse_multimodal_upload,
+    resolve_case_media_path,
+    resolve_staging_media_path,
+)
 from app.pipeline import run_chat, run_chat_stream
-from app.wiki import compile_wiki, get_wiki_page, lint_wiki, list_wiki_pages, refresh_wiki_for_case
+from app.wiki_compiler import compile_wiki, lint_wiki, refresh_wiki_for_case
+from app.wiki_store import get_wiki_page, list_wiki_pages
 
 
 @asynccontextmanager
@@ -45,19 +61,19 @@ def get_stats():
         full_text_cases = conn.execute("SELECT COUNT(*) FROM cases WHERE has_full_text = 1").fetchone()[0]
         segments = conn.execute("SELECT COUNT(*) FROM segments").fetchone()[0]
         experiences = conn.execute("SELECT COUNT(*) FROM experiences").fetchone()[0]
-        materials = conn.execute("SELECT COUNT(*) FROM materials").fetchone()[0]
-        links = conn.execute("SELECT COUNT(*) FROM case_material_links").fetchone()[0]
         enriched_cities = conn.execute("SELECT COUNT(*) FROM cases WHERE city != '' AND city IS NOT NULL").fetchone()[0]
         enriched_ranks = conn.execute("SELECT COUNT(*) FROM cases WHERE rank_current != '' AND rank_current IS NOT NULL").fetchone()[0]
         embedding = inspect_embedding_status(conn, get_settings().embedding_gateway)
+    asset_counts = get_material_asset_counts()
     wiki_summary = list_wiki_pages()
     return {
         "cases": cases,
         "full_text_cases": full_text_cases,
         "segments": segments,
         "experiences": experiences,
-        "materials": materials,
-        "case_material_links": links,
+        "materials": asset_counts["doc_files"] + asset_counts["posters"],
+        "material_docs": asset_counts["doc_files"],
+        "material_posters": asset_counts["posters"],
         "enriched_cities": enriched_cities,
         "enriched_ranks": enriched_ranks,
         "wiki_pages": wiki_summary["all_total"],
@@ -151,41 +167,96 @@ def get_case_detail(case_id: str):
         case_dict["leaders"] = []
     case_dict["has_full_text"] = bool(case_dict.get("has_full_text"))
     case_dict["experiences"] = [dict(e) for e in exps]
-    case_dict["materials"] = get_materials_for_cases([cid])
+    case_dict["media"] = list_case_media(cid)
     return case_dict
 
 
-@app.get("/api/materials")
-def list_materials(
+@app.get("/api/cases/{case_id}/media/{filename}")
+def get_case_media_file(case_id: str, filename: str):
+    path = resolve_case_media_path(case_id, filename)
+    if not path:
+        raise HTTPException(status_code=404, detail="未找到该案例配图")
+    return FileResponse(path)
+
+
+@app.get("/api/media/staging/{token}/{filename}")
+def get_staging_media_file(token: str, filename: str):
+    path = resolve_staging_media_path(token, filename)
+    if not path:
+        raise HTTPException(status_code=404, detail="临时预览图片不存在或已过期")
+    return FileResponse(path)
+
+
+@app.post("/api/parse_case_file")
+async def parse_case_file(file: UploadFile = File(...)):
+    raw = await file.read()
+    try:
+        return await parse_multimodal_upload(file.filename or "upload", raw)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.get("/api/materials/assets_summary")
+def api_material_assets_summary():
+    return get_material_asset_counts()
+
+
+@app.get("/api/materials/docs")
+def api_search_material_docs(
     q: Optional[str] = Query(default=None),
+    ext: Optional[str] = Query(default=None),
     limit: int = Query(default=30, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
 ):
-    if q and q.strip():
-        items = search_materials(q.strip(), limit=limit, offset=offset)
-        return {"total": len(items), "items": items}
+    return search_material_docs(q or "", ext=ext or "", limit=limit, offset=offset)
 
-    with get_conn() as conn:
-        total = conn.execute("SELECT COUNT(*) FROM materials").fetchone()[0]
-        rows = conn.execute(
-            """SELECT id, article_id, title, substr(content, 1, 220) AS snippet, attachments
-               FROM materials ORDER BY id ASC LIMIT ? OFFSET ?""",
-            (limit, offset),
-        ).fetchall()
 
-    items = []
-    for r in rows:
-        atts, types = _summarize_attachments(r["attachments"])
-        items.append({
-            "id": r["id"],
-            "article_id": r["article_id"],
-            "material_title": r["title"],
-            "snippet": (r["snippet"] or "").strip(),
-            "attachment_count": len(atts),
-            "attachment_types": types,
-            "attachments": atts[:6],
-        })
-    return {"total": total, "items": items}
+@app.get("/api/materials/posters")
+def api_search_material_posters(
+    q: Optional[str] = Query(default=None),
+    long_only: bool = Query(default=False),
+    limit: int = Query(default=36, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+):
+    return list_or_search_posters(q or "", long_only=long_only, limit=limit, offset=offset)
+
+
+@app.post("/api/materials/search_by_image")
+async def api_search_posters_by_image(
+    file: UploadFile = File(...),
+    hint: str = Form(default=""),
+):
+    raw = await file.read()
+    if len(raw) > 15 * 1024 * 1024:
+        raise HTTPException(status_code=400, detail="上传图片不能超过 15 MB")
+    try:
+        return await search_posters_by_image(raw, filename=file.filename or "", hint=hint)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.get("/api/materials/poster_file/{kind}/{filename}")
+def api_get_material_poster_file(kind: str, filename: str):
+    path = resolve_material_poster_path(kind, filename)
+    if not path:
+        raise HTTPException(status_code=404, detail="未找到该物料海报图片")
+    return FileResponse(path)
+
+
+@app.get("/api/materials/doc_detail/{filename}")
+def api_get_material_doc_detail(filename: str):
+    detail = get_material_doc_detail(filename)
+    if not detail:
+        raise HTTPException(status_code=404, detail="未找到该官方文档内容")
+    return detail
+
+
+@app.get("/api/materials/doc_file/{filename}")
+def api_get_material_doc_file(filename: str):
+    path = resolve_material_doc_path(filename)
+    if not path:
+        raise HTTPException(status_code=404, detail="未找到该官方文档原件")
+    return FileResponse(path, filename=path.name)
 
 
 @app.post("/api/chat", response_model=ChatResponse)
@@ -231,6 +302,11 @@ async def add_case(req: AddCaseRequest):
         parsed = await add_case_from_text(req.raw_text)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
+    if req.media_token:
+        attached = attach_staged_media(parsed["case_id"], req.media_token)
+        if attached:
+            parsed["media_count"] = len(attached)
+            parsed["media"] = attached
     try:
         updated_wiki = await refresh_wiki_for_case(parsed["case_id"], use_llm=False)
         if updated_wiki:

@@ -3,7 +3,7 @@ import sqlite3
 import re
 from typing import Dict, List, Optional
 
-from app.llm_client import chat_completion
+from app.llm_client import chat_completion, parse_llm_json
 from app.prompts import DIAGNOSIS_PROMPT, has_substantive_topic
 
 _MATERIAL_KEYWORDS = (
@@ -31,15 +31,6 @@ _DOMAIN_HINT = re.compile(
     r"安利|纽崔莱|雅姿|逸新|益之源|皇后锅|倍力健|蛋白|钙|维生素|益生菌|净水|空气|精华|面霜|产品|AM|ABO|EM|DD|FC|EDC|CA|FAA",
     re.I,
 )
-
-
-def _extract_json_object(raw: str) -> dict:
-    s = (raw or "").strip()
-    if s.startswith("```"):
-        s = re.sub(r"^```(?:json)?\s*", "", s)
-        s = re.sub(r"\s*```$", "", s)
-    return json.loads(s)
-
 
 
 def _entities(msg):
@@ -196,9 +187,7 @@ async def diagnose(user_message: str, history: Optional[List[dict]] = None) -> D
                 ],
                 json_mode=True,
             )
-            plan = _extract_json_object(raw)
-            if not isinstance(plan, dict):
-                raise ValueError("invalid plan")
+            plan = parse_llm_json(raw)
 
             # Structured follow-up rewrite: carry forward topic and non-overridden constraints.
             if history and plan.get("is_followup") is True:

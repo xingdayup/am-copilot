@@ -118,7 +118,7 @@ def test_embedding_model_mismatch_blocks_dense_search_and_writes(monkeypatch):
     from app.database import get_conn, inspect_embedding_status
     from app.ingestion import save_embeddings
     from app.retrieval import dense as dense_module
-    from app.retrieval.index import load_hybrid_index, reset_hybrid_index_cache
+    from app.retrieval.index import load_dense_index, reset_dense_index_cache
 
     with get_conn() as conn:
         conn.executemany(
@@ -157,16 +157,10 @@ def test_embedding_model_mismatch_blocks_dense_search_and_writes(monkeypatch):
         assert info["status"] == "mismatch" and not info["compatible"]
         assert info["stored_model"] == "model-a" and info["configured_model"] == "model-b"
 
-    reset_hybrid_index_cache()
-    idx = asyncio.run(load_hybrid_index())
+    reset_dense_index_cache()
+    dense = asyncio.run(load_dense_index())
     with pytest.raises(RuntimeError, match="embedding_model_mismatch"):
-        asyncio.run(idx.dense.search("读书会邀约", k=2))
-    assert not called
-
-    # HybridIndex gracefully degrades to BM25 without failing
-    hits = asyncio.run(idx.search("读书会邀约", k=2))
-    assert idx.last_degraded is True
-    assert hits and hits[0] == 1
+        asyncio.run(dense.search("读书会邀约", k=2))
     assert not called
 
 
@@ -174,7 +168,7 @@ def test_legacy_unrecorded_vectors_pause_dense_search_until_rebuilt(monkeypatch)
     from app.database import get_conn, inspect_embedding_status
     from app.ingestion import save_embeddings
     from app.retrieval import dense as dense_module
-    from app.retrieval.index import load_hybrid_index, reset_hybrid_index_cache
+    from app.retrieval.index import load_dense_index, reset_dense_index_cache
 
     with get_conn() as conn:
         conn.execute(
@@ -208,10 +202,10 @@ def test_legacy_unrecorded_vectors_pause_dense_search_until_rebuilt(monkeypatch)
     with pytest.raises(ValueError, match="unrecorded"):
         save_embeddings([2], [[0.0, 1.0]], model="model-b")
 
-    reset_hybrid_index_cache()
-    idx = asyncio.run(load_hybrid_index())
+    reset_dense_index_cache()
+    dense = asyncio.run(load_dense_index())
     with pytest.raises(RuntimeError, match="embedding_model_unrecorded"):
-        asyncio.run(idx.dense.search("读书会", k=2))
+        asyncio.run(dense.search("读书会", k=2))
     assert not called
 
 
@@ -219,7 +213,7 @@ def test_rebuild_embeddings_is_atomic_and_updates_model(monkeypatch):
     from app import ingestion
     from app.database import get_conn, inspect_embedding_status
     from app.retrieval import dense as dense_module
-    from app.retrieval.index import load_hybrid_index, reset_hybrid_index_cache
+    from app.retrieval.index import load_dense_index, reset_dense_index_cache
 
     with get_conn() as conn:
         conn.executemany(
@@ -280,10 +274,10 @@ def test_rebuild_embeddings_is_atomic_and_updates_model(monkeypatch):
         info = inspect_embedding_status(conn, cfg_b.embedding_gateway)
         assert info["status"] == "matched" and info["stored_model"] == "model-b" and info["stored_dim"] == 3
 
-    idx = asyncio.run(load_hybrid_index())
-    assert idx.dense.model == "model-b"
-    assert asyncio.run(idx.dense.search("营养早餐社群转化", k=1)) == [2]
-    reset_hybrid_index_cache()
+    dense = asyncio.run(load_dense_index())
+    assert dense.model == "model-b"
+    assert asyncio.run(dense.search("营养早餐社群转化", k=1)) == [2]
+    reset_dense_index_cache()
 
 
 def test_prepare_data_reindex_embeddings_with_copy_and_backup(tmp_path, monkeypatch):

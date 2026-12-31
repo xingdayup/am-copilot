@@ -1,18 +1,9 @@
-"""AM Copilot LLM Wiki: compiled methodology playbooks, challenge guides, and leader profiles.
-
-Architecture principles:
-- SQLite raw archives remain the single source of truth (verbatim offset evidence).
-- Wiki Markdown files under `<db_dir>/wiki/` serve as a compiled methodology & navigation layer.
-- Every page carries frontmatter metadata + `source_hash` for incremental freshness detection.
-- All writes are atomic (temp file + replace) with append-only `log.md` and `index.md`.
-- Deterministic field-level `lint_wiki()` validates case IDs, full-text grounding, wikilinks, and staleness.
-"""
+"""AM Copilot Wiki compiler, deterministic Lint verifier, and incremental refresh engine."""
 from __future__ import annotations
 
 import asyncio
 import hashlib
 import json
-import os
 import re
 import sqlite3
 from collections import Counter
@@ -20,93 +11,29 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-from app.coaching import GUIDES, RISKS, guide_for
 from app.config import get_settings
-from app.database import get_conn, get_db_path
-from app.knowledge import ACTION, TOPICS, clean_source, names, passages
+from app.database import get_conn
+from app.knowledge import ACTION, TOPICS, names, passages
 from app.llm_client import chat_completion
-from app.material_index import get_materials_for_cases, search_materials
 from app.retrieval.archive import query_terms, read_passages
-
-PLAYBOOK_SPECS: Tuple[Tuple[str, str, str], ...] = (
-    ("读书会", "playbook-reading-club", "读书会社群运营方法论"),
-    ("营养早餐", "playbook-breakfast", "营养早餐社群运营方法论"),
-    ("长客会", "playbook-long-term", "长客会经营方法论"),
-    ("健康焕龄", "playbook-healthy-aging", "健康焕龄社群方法论"),
-    ("工具提效", "playbook-tools", "数字化与工具提效方法论"),
-    ("大小群分层承接", "playbook-tiered-groups", "大群+小群分层承接方法论"),
-    ("公域与视频号引流", "playbook-public-domain", "公域与视频号引流方法论"),
-    ("产品体验与搭配", "playbook-product-experience", "产品体验与搭配切入方法论"),
-    ("线下活动与打卡营", "playbook-events-bootcamp", "线下主题活动与打卡营方法论"),
+from app.wiki_store import (
+    CHALLENGE_SPECS,
+    EXTENDED_TOPIC_RULES,
+    PLAYBOOK_SPECS,
+    _CASE_ID_RE,
+    _WIKILINK_RE,
+    append_log,
+    atomic_write,
+    dump_frontmatter,
+    get_wiki_dir,
+    iter_page_files,
+    leader_slug,
+    page_path,
+    parse_page,
+    summarize_body,
+    topic_meta_map,
 )
 
-CHALLENGE_SPECS: Tuple[Tuple[str, str, str], ...] = (
-    ("骨干培养", "challenge-backbone", "骨干培养与带教攻坚指南"),
-    ("社群转化", "challenge-conversion", "社群转化与会员承接指南"),
-    ("社群活跃", "challenge-engagement", "社群活跃与破冰互动指南"),
-    ("市场转型", "challenge-transformation", "传统市场转型破局指南"),
-    ("引流", "challenge-acquisition", "新朋友引流与邀约指南"),
-    ("持续留存", "challenge-retention", "老客陪伴与持续留存指南"),
-    ("代际协作", "challenge-intergenerational", "代际协作与新生代融入指南"),
-    ("低职级起步", "challenge-low-rank", "低职级（EM以下）起步实战指南"),
-    ("下沉市场破局", "challenge-lower-tier-cities", "三四五线下沉市场破局指南"),
-    ("新人邀约与跟进", "challenge-first-invite", "新朋友首次邀约与跟进指南"),
-    ("AM属地赋能实战", "challenge-am-coaching", "AM 属地赋能与辅导实战指南"),
-)
-
-# Extended topic matchers for high-frequency AM methodology dimensions beyond knowledge.TOPICS
-EXTENDED_TOPIC_RULES: Dict[str, Dict[str, Any]] = {
-    "大小群分层承接": {
-        "content_regex": r"大群|小群|大社群|小社群|分流|承接",
-        "query_regex": r"大群|小群|大社群|小社群|分层|分流|承接",
-    },
-    "公域与视频号引流": {
-        "content_regex": r"视频号|直播|公域|小红书|抖音|短视频",
-        "query_regex": r"视频号|直播|公域|小红书|抖音|短视频|线上引流",
-    },
-    "产品体验与搭配": {
-        "content_regex": r"体验|搭配|蛋白|钙|益生菌|维生素|倍力健|纽崔莱|雅姿|净水|皇后锅|体测",
-        "query_regex": r"产品|搭配|钙片|蛋白|益生菌|维生素|倍力健|纽崔莱|雅姿|净水|皇后锅|体测|体验切入",
-    },
-    "线下活动与打卡营": {
-        "content_regex": r"工作坊|沙龙|分享会|线下活动|主题活动|打卡营|21天|破冰",
-        "query_regex": r"工作坊|沙龙|分享会|线下活动|主题活动|打卡营|21天|开营|破冰",
-    },
-    "低职级起步": {
-        "content_regex": r"起步|新晋|主任|助理|小而美|从零",
-        "query_regex": r"低职级|EM以下|营销经理以下|新晋|起步|初级|主任",
-        "row_filter": lambda r: 1 <= int(r.get("rank_idx") or 0) <= 7,
-    },
-    "下沉市场破局": {
-        "content_regex": r"三线|四线|五线|下沉|本地|熟人|县|小城市",
-        "query_regex": r"三线|四线|五线|下沉|县域|小城市|二三线|三四线|四五线",
-        "row_filter": lambda r: any(c in (r.get("city_tier") or "") for c in ("三", "四", "五")),
-    },
-    "新人邀约与跟进": {
-        "content_regex": r"邀约|邀请|带一位|新朋友|回访|跟进|一对一",
-        "query_regex": r"邀约|邀请|首次|新朋友|新人|回访|跟进|一对一",
-    },
-    "AM属地赋能实战": {
-        "content_regex": r"AM赋能|属地|陪跑|复盘|共创|教练式|提问引导|辅导",
-        "query_regex": r"\bAM\b|属地|辅导|赋能|陪跑|复盘|话术|沟通",
-    },
-}
-
-KIND_DIRS = {
-    "playbook": "playbooks",
-    "challenge": "challenges",
-    "leader": "leaders",
-}
-
-KIND_LABELS = {
-    "playbook": "场景打法",
-    "challenge": "卡点攻坚",
-    "leader": "标杆人物",
-}
-
-_PAGE_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{1,64}$")
-_CASE_ID_RE = re.compile(r"\bCASE[A-Z0-9]{4,}\b")
-_WIKILINK_RE = re.compile(r"\[\[([^\[\]\n]{1,60})\]\]")
 _FORBIDDEN_CLAIM_RE = re.compile(r"https?://|(?<!\d)(?:\+?86)?1[3-9]\d{9}(?!\d)|百分百|保证有效|绝对成功|稳赚", re.I)
 
 _ACTION_BUCKETS: Tuple[Tuple[str, str, str], ...] = (
@@ -156,105 +83,6 @@ _WIKI_LEADER_PROMPT = """你是安利属地战略导航顾问（AM）的方法�
 ## 5. 关联原档与跨主题索引"""
 
 
-def get_wiki_dir(wiki_dir: Optional[Path] = None) -> Path:
-    if wiki_dir is not None:
-        return Path(wiki_dir)
-    return Path(get_db_path()).resolve().parent / "wiki"
-
-
-def leader_slug(leader: str) -> str:
-    digest = hashlib.sha1((leader or "").strip().encode("utf-8")).hexdigest()[:8]
-    return f"leader-{digest}"
-
-
-def _atomic_write(path: Path, text: str) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(path.suffix + f".tmp.{os.getpid()}")
-    tmp.write_text(text, encoding="utf-8")
-    os.replace(tmp, path)
-
-
-def _append_log(wiki_dir: Path, action: str, detail: str) -> None:
-    wiki_dir.mkdir(parents=True, exist_ok=True)
-    log_path = wiki_dir / "log.md"
-    stamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-    if not log_path.exists():
-        header = "# AM Copilot Wiki 变更日志\n\n> 追加记录每次编译、增量刷新与 Lint 体检结果。\n\n"
-        _atomic_write(log_path, header)
-    with log_path.open("a", encoding="utf-8") as fh:
-        fh.write(f"- `[{stamp}]` **{action}** — {detail}\n")
-
-
-def _dump_frontmatter(meta: Dict[str, Any]) -> str:
-    lines = ["---"]
-    for key, value in meta.items():
-        if isinstance(value, (list, dict, bool)) or value is None:
-            lines.append(f"{key}: {json.dumps(value, ensure_ascii=False)}")
-        elif isinstance(value, (int, float)):
-            lines.append(f"{key}: {value}")
-        else:
-            lines.append(f"{key}: {json.dumps(str(value), ensure_ascii=False)}")
-    lines.append("---")
-    return "\n".join(lines)
-
-
-def _parse_page(raw: str) -> Tuple[Dict[str, Any], str]:
-    text = (raw or "").lstrip("\ufeff")
-    if not text.startswith("---\n") and not text.startswith("---\r\n"):
-        return {}, text.strip()
-    lines = text.splitlines()
-    end_idx = None
-    for i in range(1, len(lines)):
-        if lines[i].strip() == "---":
-            end_idx = i
-            break
-    if end_idx is None:
-        return {}, text.strip()
-    meta: Dict[str, Any] = {}
-    for line in lines[1:end_idx]:
-        if ":" not in line:
-            continue
-        k, v = line.split(":", 1)
-        key = k.strip()
-        val_raw = v.strip()
-        if not key:
-            continue
-        try:
-            meta[key] = json.loads(val_raw)
-        except Exception:
-            meta[key] = val_raw.strip("\"'")
-    body = "\n".join(lines[end_idx + 1 :]).strip()
-    return meta, body
-
-
-def _page_path(wiki_dir: Path, kind: str, page_id: str) -> Path:
-    sub = KIND_DIRS.get(kind)
-    if not sub or not _PAGE_ID_RE.match(page_id):
-        raise ValueError(f"Invalid wiki page target: {kind}/{page_id}")
-    return wiki_dir / sub / f"{page_id}.md"
-
-
-def _iter_page_files(wiki_dir: Path) -> List[Tuple[str, Path]]:
-    found: List[Tuple[str, Path]] = []
-    for kind, sub in KIND_DIRS.items():
-        folder = wiki_dir / sub
-        if not folder.exists():
-            continue
-        for p in sorted(folder.glob("*.md")):
-            if _PAGE_ID_RE.match(p.stem):
-                found.append((kind, p))
-    return found
-
-
-def _topic_meta_map() -> Dict[str, Tuple[str, str, str]]:
-    out: Dict[str, Tuple[str, str, str]] = {}
-    for topic, pid, title in PLAYBOOK_SPECS:
-        out[topic] = ("playbook", pid, title)
-    for topic, pid, title in CHALLENGE_SPECS:
-        out[topic] = ("challenge", pid, title)
-    return out
-
-
 def _match_extended_topic_rows(all_full_rows: List[dict], topic: str) -> List[dict]:
     rule = EXTENDED_TOPIC_RULES.get(topic)
     if not rule:
@@ -294,7 +122,6 @@ def discover_targets(conn: sqlite3.Connection, max_leaders: int = 40) -> List[Di
         dict(r)
         for r in conn.execute("SELECT id, title, intro, content, city_tier, rank_idx FROM cases WHERE has_full_text = 1")
     ]
-    # Fallback regex check if evidence_topics isn't populated yet
     if not topic_counts and full_rows:
         for topic, regex in TOPICS.items():
             pat = re.compile(regex, re.I)
@@ -304,7 +131,6 @@ def discover_targets(conn: sqlite3.Connection, max_leaders: int = 40) -> List[Di
             if cnt:
                 topic_counts[topic] = cnt
 
-    # Extended high-frequency methodology pages (require >= 3 cases on real corpora, >= 2 on tiny sample DBs)
     min_ext = 3 if total_cases >= 20 else 2
     for ext_topic in EXTENDED_TOPIC_RULES:
         matched_ext = _match_extended_topic_rows(full_rows, ext_topic)
@@ -333,7 +159,6 @@ def discover_targets(conn: sqlite3.Connection, max_leaders: int = 40) -> List[Di
                 "case_count": topic_counts[topic],
             })
 
-    # Discover high-signal leaders with multiple full-text cases (or >=1 in tiny sample/test DBs)
     min_leader_cases = 3 if total_cases >= 20 else 1
     leader_cases: Dict[str, set] = {}
     for row in conn.execute("SELECT id, leader, leaders, has_full_text FROM cases WHERE has_full_text = 1"):
@@ -431,11 +256,9 @@ def _collect_topic_bundle(conn: sqlite3.Connection, topic: str, max_cases: int =
             r for r in all_rows if pat.search((r.get("title") or "") + "\n" + (r.get("content") or ""))
         ]
 
-    # Count total matching full-text cases for stats, cap sample sent to compiler
     total_full_text = len(full_rows)
     selected_rows = full_rows[:max_cases]
 
-    # Preload verified experiences for these cases
     exp_by_case: Dict[str, List[str]] = {}
     if selected_rows:
         ids = [r["id"] for r in selected_rows]
@@ -447,7 +270,6 @@ def _collect_topic_bundle(conn: sqlite3.Connection, topic: str, max_cases: int =
             if q:
                 exp_by_case.setdefault(er["case_id"], []).append(q)
 
-    # Co-occurring topics for cross-linking
     co_topics = Counter()
     if has_et and full_rows:
         ids = [r["id"] for r in full_rows[:40]]
@@ -483,22 +305,7 @@ def _collect_topic_bundle(conn: sqlite3.Connection, topic: str, max_cases: int =
             "quotes": quotes,
         })
 
-    # Materials linked to cases or matching topic
-    linked_mats = get_materials_for_cases([r["id"] for r in selected_rows[:10]]) if selected_rows else []
-    searched_mats = search_materials(topic, limit=4)
-    materials: List[Dict[str, str]] = []
-    seen_aid = set()
-    for m in linked_mats + searched_mats:
-        aid = str(m.get("article_id") or "")
-        title = (m.get("material_title") or m.get("title") or "").strip()
-        if not aid or aid in seen_aid or not title:
-            continue
-        seen_aid.add(aid)
-        materials.append({"article_id": aid, "title": title})
-        if len(materials) >= 5:
-            break
-
-    source_hash = _compute_source_hash(full_rows, [m["article_id"] for m in materials])
+    source_hash = _compute_source_hash(full_rows, [])
     return {
         "kind": "playbook" if any(t == topic for t, _, _ in PLAYBOOK_SPECS) else "challenge",
         "topic": topic,
@@ -506,7 +313,7 @@ def _collect_topic_bundle(conn: sqlite3.Connection, topic: str, max_cases: int =
         "all_case_ids": [r["id"] for r in full_rows],
         "entries": entries,
         "co_topics": [t for t, _ in co_topics.most_common(4)],
-        "materials": materials,
+        "materials": [],
         "source_hash": source_hash,
     }
 
@@ -517,7 +324,6 @@ def _collect_leader_bundle(conn: sqlite3.Connection, leader: str, max_cases: int
     full_rows = [r for r in matched if r.get("has_full_text")]
     intro_rows = [r for r in matched if not r.get("has_full_text")]
 
-    # Pick cleanest profile attributes
     city = next((r["city"] for r in matched if r.get("city")), "")
     city_tier = next((r["city_tier"] for r in matched if r.get("city_tier")), "")
     rank_current = next((r["rank_current"] for r in matched if r.get("rank_current")), "")
@@ -552,19 +358,7 @@ def _collect_leader_bundle(conn: sqlite3.Connection, leader: str, max_cases: int
             "quotes": quotes[:3],
         })
 
-    linked_mats = get_materials_for_cases([r["id"] for r in full_rows[:8]]) if full_rows else []
-    materials = []
-    seen_aid = set()
-    for m in linked_mats:
-        aid = str(m.get("article_id") or "")
-        title = (m.get("title") or m.get("material_title") or "").strip()
-        if aid and aid not in seen_aid and title:
-            seen_aid.add(aid)
-            materials.append({"article_id": aid, "title": title})
-            if len(materials) >= 4:
-                break
-
-    source_hash = _compute_source_hash(full_rows, [m["article_id"] for m in materials])
+    source_hash = _compute_source_hash(full_rows, [])
     return {
         "kind": "leader",
         "leader": leader,
@@ -578,7 +372,7 @@ def _collect_leader_bundle(conn: sqlite3.Connection, leader: str, max_cases: int
         "all_case_ids": [r["id"] for r in full_rows],
         "topics": leader_topics,
         "entries": entries,
-        "materials": materials,
+        "materials": [],
         "source_hash": source_hash,
     }
 
@@ -590,12 +384,23 @@ def _short_quote(text: str, limit: int = 86) -> str:
     return s[: limit - 1].rstrip("，,、；; ") + "…"
 
 
+def _offline_coaching_prompts(topic: str) -> Dict[str, str]:
+    """Minimal fallback coaching prompts when compiling Wiki pages offline without LLM."""
+    return {
+        "focus": f"先与 ABO 对齐当前「{topic}」最卡住的一个环节，从库内可核对的一线做法里挑一个小动作先跑通。",
+        "opening": f"“最近在做「{topic}」时，哪一步你觉得最费劲？如果下次只微调一个动作，你最想先试哪一处？”",
+        "practice": "对照原档拆出 1 个本地马上能落地的轻动作，现场演练一遍开场或跟进话术再收口。",
+        "review": "下次复盘重点核对参与者真实反馈与转化节点，有效就复制，卡住就只调这一个环节。",
+        "risk_check": "还原最近一次不顺利的交流，分清客户真实顾虑与主观推测，不确定的承诺先核实再说。",
+        "risk_follow": "提前约定暂停与复盘节点，对方没有意愿时尊重边界，避免生硬推销。",
+    }
+
+
 def _render_extractive_topic_md(title: str, bundle: Dict[str, Any], available_links: Dict[str, str]) -> Tuple[str, str]:
     topic = bundle["topic"]
     entries = bundle["entries"]
-    guide = guide_for(topic, [{"evidence_quote": q} for e in entries for q in e["quotes"][:1]])
+    guide = _offline_coaching_prompts(topic)
 
-    # Group quotes into up to 4 frontline pattern buckets
     buckets: List[Tuple[str, str, List[Tuple[str, str]]]] = []
     used_quotes = set()
     for label, fit, pattern in _ACTION_BUCKETS:
@@ -621,13 +426,11 @@ def _render_extractive_topic_md(title: str, bundle: Dict[str, Any], available_li
         if fallback_hits:
             buckets.append(("一线实操要点", "来自库内含正文的代表性实践案例", fallback_hits))
 
-    # Stratification table
     low_cases = [e for e in entries if 1 <= e["rank_idx"] <= 7]
     high_cases = [e for e in entries if e["rank_idx"] >= 8]
     tier_counts = Counter(e["city_tier"] for e in entries if e["city_tier"])
     top_tiers = "、".join(t for t, _ in tier_counts.most_common(3)) or "多线级市场均有覆盖"
 
-    # Pitfalls
     pitfalls: List[Tuple[str, str]] = []
     for e in entries:
         for q in e["quotes"]:
@@ -637,7 +440,6 @@ def _render_extractive_topic_md(title: str, bundle: Dict[str, Any], available_li
         if len(pitfalls) >= 3:
             break
 
-    # Cross-links
     link_titles = [available_links[t] for t in bundle["co_topics"] if t in available_links][:4]
 
     summary = f"汇总 {bundle['total_full_text']} 份「{topic}」含正文案例，提炼一线打法流派、职级城市适配与 AM 辅导话术。"
@@ -645,7 +447,7 @@ def _render_extractive_topic_md(title: str, bundle: Dict[str, Any], available_li
         f"# {title}",
         "",
         "## 1. 一句话定位与适用前提",
-        f"- **核心定位**：{guide.focus}",
+        f"- **核心定位**：{guide['focus']}",
         f"- **素材覆盖**：基于库内 **{bundle['total_full_text']} 份含正文原档**归纳（主要覆盖：{top_tiers}），适合 AM 在辅导围绕「{topic}」起盘或破局的 ABO 时快速对齐思路。",
     ]
     if link_titles:
@@ -683,15 +485,15 @@ def _render_extractive_topic_md(title: str, bundle: Dict[str, Any], available_li
         for cid, q in pitfalls:
             lines.append(f"- **一线反馈提醒**：{_short_quote(q, 90)} [{cid}]")
     else:
-        lines.append(f"- **辅导避坑原则**：{RISKS.check}")
-    lines.append(f"- **落地核对提醒**：{RISKS.follow}")
+        lines.append(f"- **辅导避坑原则**：{guide['risk_check']}")
+    lines.append(f"- **落地核对提醒**：{guide['risk_follow']}")
 
     lines.extend([
         "",
         "## 5. AM 辅导切入问句与复盘重点",
-        f"- **可以这样问 ABO**：{guide.opening}",
-        f"- **现场演练建议**：{guide.practice}",
-        f"- **下次复盘重点**：{guide.review}",
+        f"- **可以这样问 ABO**：{guide['opening']}",
+        f"- **现场演练建议**：{guide['practice']}",
+        f"- **下次复盘重点**：{guide['review']}",
         "",
         "## 6. 关联原档与配套物料",
     ])
@@ -738,7 +540,7 @@ def _render_extractive_leader_md(title: str, bundle: Dict[str, Any], available_l
         for e in bundle["entries"][:3]:
             lines.append(f"- 参见原档《{e['title']}》了解具体背景与实践过程 [{e['case_id']}]")
 
-    guide = guide_for(topic_label, [])
+    guide = _offline_coaching_prompts(topic_label)
     lines.extend([
         "",
         "## 3. 可迁移场景与适用对象",
@@ -746,9 +548,9 @@ def _render_extractive_leader_md(title: str, bundle: Dict[str, Any], available_l
         "- **复用边界**：多人研讨会/合辑类档案已按发言人锚定，正式辅导前建议点击编号核对原档上下文。",
         "",
         "## 4. AM 引用该案例的辅导建议",
-        f"- **切入问句**：{guide.opening}",
+        f"- **切入问句**：{guide['opening']}",
         f"- **动作迁移**：先请 ABO 对照原档拆出 1 个本地就能试做的小动作，再约定下次复盘反馈。",
-        f"- **复盘关注**：{guide.review}",
+        f"- **复盘关注**：{guide['review']}",
         "",
         "## 5. 关联原档与跨主题索引",
     ])
@@ -822,18 +624,6 @@ async def _compile_with_llm(
         return None
 
 
-def _summarize_body(body: str, fallback: str) -> str:
-    for line in body.splitlines():
-        s = line.strip()
-        if not s or s.startswith("#") or s.startswith("|") or s.startswith("---"):
-            continue
-        clean = re.sub(r"\*\*|`|\[\[|\]\]|\[CASE[A-Z0-9]+\]", "", s).lstrip("-•* ").strip()
-        clean = re.sub(r"^(?:核心定位|一句话定位|当期档案画像)[：:]\s*", "", clean)
-        if len(clean) >= 14:
-            return clean[:110]
-    return fallback[:110]
-
-
 def _lint_single_page(
     meta: Dict[str, Any],
     body: str,
@@ -844,7 +634,6 @@ def _lint_single_page(
     issues: List[Dict[str, str]] = []
     kind = meta.get("kind") or ""
 
-    # 1. Required section structure & length bounds
     headings = [line.strip() for line in body.splitlines() if line.strip().startswith("## ")]
     min_sections = 4 if kind == "leader" else 5
     if len(headings) < min_sections:
@@ -875,7 +664,6 @@ def _lint_single_page(
             "suggestion": "提炼为 3–4 个流派并保持单页在 1,500 字以内。",
         })
 
-    # 2. Validate every cited CASE ID against SQLite raw archive
     cited_ids = list(dict.fromkeys(_CASE_ID_RE.findall(body)))
     if not cited_ids:
         issues.append({
@@ -886,7 +674,6 @@ def _lint_single_page(
             "message": "正文缺少任何原档案例编号引用",
             "suggestion": "每条方法论做法末尾必须挂接 `[CASE000xxx]` 原档出处。",
         })
-    # Identify operational sections (before final archive index section)
     op_body = re.split(r"\n##\s*(?:5\.|6\.)\s*关联原档", body, maxsplit=1)[0]
     op_cited = set(_CASE_ID_RE.findall(op_body))
     for cid in cited_ids:
@@ -910,7 +697,6 @@ def _lint_single_page(
                 "suggestion": f"将 {cid} 移出操作流派正文，仅保留在背景索引处或替换为含正文案例。",
             })
 
-    # 3. Validate internal wikilinks [[...]]
     for target_name in dict.fromkeys(_WIKILINK_RE.findall(body)):
         if target_name not in known_link_targets:
             issues.append({
@@ -922,7 +708,6 @@ def _lint_single_page(
                 "suggestion": "改为已编译的专题/人物页标题，或先编译对应目标页。",
             })
 
-    # 4. Forbidden claims / PII / external links
     bad = _FORBIDDEN_CLAIM_RE.search(body)
     if bad:
         issues.append({
@@ -934,7 +719,6 @@ def _lint_single_page(
             "suggestion": "移除链接、手机号或绝对化承诺表述。",
         })
 
-    # 5. Source freshness check
     recorded_hash = str(meta.get("source_hash") or "")
     if live_hash and recorded_hash and recorded_hash != live_hash:
         issues.append({
@@ -973,7 +757,7 @@ def _rebuild_index_md(wiki_dir: Path, pages: List[Dict[str, Any]]) -> None:
                 f"| `{p['id']}` | [[{p['title']}]] | {p['source_count']} 份 | {status_cn} | {p['summary']} |"
             )
         lines.append("")
-    _atomic_write(wiki_dir / "index.md", "\n".join(lines).strip() + "\n")
+    atomic_write(wiki_dir / "index.md", "\n".join(lines).strip() + "\n")
 
 
 def _all_known_link_targets(targets: List[Dict[str, Any]], existing_pages: Optional[List[Dict[str, Any]]] = None) -> set:
@@ -1017,6 +801,36 @@ def _clean_llm_body(body: str, known_links: set, allowed_full_ids: set) -> str:
     return text.strip()
 
 
+def audit_wiki_page(
+    conn: sqlite3.Connection,
+    page_id: str,
+    kind: str,
+    meta: Dict[str, Any],
+    body: str,
+    case_map: Dict[str, dict],
+    existing_pages: List[Dict[str, Any]],
+) -> List[Dict[str, str]]:
+    """Run live lint & freshness verification for a single Wiki page (used by wiki_store.get_wiki_page)."""
+    targets = discover_targets(conn)
+    live_hash = None
+    for t in targets:
+        if t["id"] == page_id:
+            bundle = (
+                _collect_leader_bundle(conn, t["leader"])
+                if kind == "leader"
+                else _collect_topic_bundle(conn, t["topic"])
+            )
+            live_hash = bundle["source_hash"]
+            break
+    return _lint_single_page(
+        meta,
+        body,
+        case_map,
+        _all_known_link_targets(targets, existing_pages),
+        live_hash=live_hash,
+    )
+
+
 async def compile_wiki(
     *,
     wiki_dir: Optional[Path] = None,
@@ -1054,14 +868,14 @@ async def compile_wiki(
         for target in selected:
             kind = target["kind"]
             pid = target["id"]
-            path = _page_path(target_dir, kind, pid)
+            path = page_path(target_dir, kind, pid)
             bundle = (
                 _collect_leader_bundle(conn, target["leader"])
                 if kind == "leader"
                 else _collect_topic_bundle(conn, target["topic"])
             )
             if not force and path.exists():
-                old_meta, _ = _parse_page(path.read_text(encoding="utf-8"))
+                old_meta, _ = parse_page(path.read_text(encoding="utf-8"))
                 if old_meta.get("source_hash") == bundle["source_hash"] and (
                     not use_llm or old_meta.get("compiler") == "llm" or not get_settings().online
                 ):
@@ -1108,7 +922,7 @@ async def compile_wiki(
             body = fallback_md
             compiler_mode = "extractive"
 
-        summary = _summarize_body(body, fallback_summary)
+        summary = summarize_body(body, fallback_summary)
         meta = {
             "id": pid,
             "kind": kind,
@@ -1129,7 +943,7 @@ async def compile_wiki(
         meta["status"] = "needs_review" if issues else "verified"
         meta["lint_warnings"] = [iss["message"] for iss in issues]
 
-        _atomic_write(path, _dump_frontmatter(meta) + "\n\n" + body.strip() + "\n")
+        atomic_write(path, dump_frontmatter(meta) + "\n\n" + body.strip() + "\n")
         compiled_ids.append(pid)
         if compiler_mode == "llm":
             llm_count += 1
@@ -1144,7 +958,7 @@ async def compile_wiki(
 
     lint_report = lint_wiki(wiki_dir=target_dir, write_back=True)
     if compiled_ids:
-        _append_log(
+        append_log(
             target_dir,
             "compile",
             f"编译 {len(compiled_ids)} 页（LLM {llm_count} / 规则 {extractive_count}），跳过未变更 {len(skipped_ids)} 页；"
@@ -1171,8 +985,8 @@ def lint_wiki(wiki_dir: Optional[Path] = None, write_back: bool = False) -> Dict
         }
 
         raw_pages: List[Tuple[str, Path, Dict[str, Any], str]] = []
-        for kind, path in _iter_page_files(target_dir):
-            meta, body = _parse_page(path.read_text(encoding="utf-8"))
+        for kind, path in iter_page_files(target_dir):
+            meta, body = parse_page(path.read_text(encoding="utf-8"))
             meta.setdefault("id", path.stem)
             meta.setdefault("kind", kind)
             raw_pages.append((kind, path, meta, body))
@@ -1214,7 +1028,7 @@ def lint_wiki(wiki_dir: Optional[Path] = None, write_back: bool = False) -> Dict
             ):
                 meta["status"] = status
                 meta["lint_warnings"] = [i["message"] for i in issues]
-                _atomic_write(path, _dump_frontmatter(meta) + "\n\n" + body.strip() + "\n")
+                atomic_write(path, dump_frontmatter(meta) + "\n\n" + body.strip() + "\n")
 
             page_reports.append({
                 "id": pid,
@@ -1256,161 +1070,10 @@ def lint_wiki(wiki_dir: Optional[Path] = None, write_back: bool = False) -> Dict
     }
 
 
-def list_wiki_pages(
-    *,
-    kind: Optional[str] = None,
-    q: Optional[str] = None,
-    wiki_dir: Optional[Path] = None,
-) -> Dict[str, Any]:
-    target_dir = get_wiki_dir(wiki_dir)
-    items: List[Dict[str, Any]] = []
-    for p_kind, path in _iter_page_files(target_dir):
-        meta, body = _parse_page(path.read_text(encoding="utf-8"))
-        pid = meta.get("id") or path.stem
-        entry = {
-            "id": pid,
-            "kind": meta.get("kind") or p_kind,
-            "kind_label": KIND_LABELS.get(meta.get("kind") or p_kind, "方法论"),
-            "title": meta.get("title") or pid,
-            "topic": meta.get("topic") or "",
-            "leader": meta.get("leader") or "",
-            "summary": meta.get("summary") or _summarize_body(body, ""),
-            "source_count": int(meta.get("source_count") or len(meta.get("source_cases") or [])),
-            "material_count": len(meta.get("materials") or []),
-            "status": meta.get("status") or "verified",
-            "lint_warnings": meta.get("lint_warnings") or [],
-            "compiler": meta.get("compiler") or "extractive",
-            "updated_at": meta.get("updated_at") or "",
-        }
-        items.append(entry)
-
-    counts = Counter(i["kind"] for i in items)
-    verified = sum(1 for i in items if i["status"] == "verified")
-    filtered = items
-    if kind and kind.strip():
-        filtered = [i for i in filtered if i["kind"] == kind.strip()]
-    if q and q.strip():
-        needle = q.strip().lower()
-        filtered = [
-            i for i in filtered
-            if needle in (i["title"] + " " + i["summary"] + " " + i["topic"] + " " + i["leader"]).lower()
-        ]
-
-    log_lines: List[str] = []
-    log_path = target_dir / "log.md"
-    if log_path.exists():
-        log_lines = [
-            line.lstrip("- ").strip()
-            for line in log_path.read_text(encoding="utf-8").splitlines()
-            if line.strip().startswith("- ")
-        ][-12:][::-1]
-
-    return {
-        "total": len(filtered),
-        "all_total": len(items),
-        "verified_count": verified,
-        "needs_review_count": len(items) - verified,
-        "counts": {
-            "playbook": counts.get("playbook", 0),
-            "challenge": counts.get("challenge", 0),
-            "leader": counts.get("leader", 0),
-        },
-        "items": filtered,
-        "recent_logs": log_lines,
-    }
-
-
-def get_wiki_page(page_id: str, wiki_dir: Optional[Path] = None) -> Optional[Dict[str, Any]]:
-    pid = (page_id or "").strip()
-    if not _PAGE_ID_RE.match(pid):
-        return None
-    target_dir = get_wiki_dir(wiki_dir)
-    found_path = None
-    found_kind = ""
-    for kind, sub in KIND_DIRS.items():
-        candidate = target_dir / sub / f"{pid}.md"
-        if candidate.exists():
-            found_path = candidate
-            found_kind = kind
-            break
-    if not found_path:
-        return None
-
-    meta, body = _parse_page(found_path.read_text(encoding="utf-8"))
-    cited_ids = list(dict.fromkeys(_CASE_ID_RE.findall(body)))
-    wikilink_names = list(dict.fromkeys(_WIKILINK_RE.findall(body)))
-
-    # Build title/topic/leader -> page_id map for clickable internal wikilinks
-    all_pages = list_wiki_pages(wiki_dir=target_dir)["items"]
-    link_map: Dict[str, Dict[str, str]] = {}
-    for p in all_pages:
-        info = {"id": p["id"], "title": p["title"], "kind": p["kind"]}
-        link_map[p["title"]] = info
-        link_map[p["id"]] = info
-        if p["topic"]:
-            link_map[p["topic"]] = info
-        if p["leader"]:
-            link_map[p["leader"]] = info
-
-    resolved_links = {name: link_map[name] for name in wikilink_names if name in link_map}
-
-    cited_cases: List[Dict[str, Any]] = []
-    with get_conn() as conn:
-        case_map = {
-            r["id"]: dict(r)
-            for r in conn.execute("SELECT id, title, leader, city, city_tier, rank_current, has_full_text FROM cases")
-        }
-        for cid in cited_ids:
-            r = case_map.get(cid)
-            if r:
-                cited_cases.append({
-                    "case_id": r["id"],
-                    "title": r["title"] or r["id"],
-                    "leader": r["leader"] or "",
-                    "city": r["city"] or "",
-                    "city_tier": r["city_tier"] or "",
-                    "rank_current": r["rank_current"] or "",
-                    "has_full_text": bool(r["has_full_text"]),
-                })
-        targets = discover_targets(conn)
-        live_hash = None
-        for t in targets:
-            if t["id"] == pid:
-                bundle = (
-                    _collect_leader_bundle(conn, t["leader"])
-                    if found_kind == "leader"
-                    else _collect_topic_bundle(conn, t["topic"])
-                )
-                live_hash = bundle["source_hash"]
-                break
-        issues = _lint_single_page(meta, body, case_map, _all_known_link_targets(targets, all_pages), live_hash=live_hash)
-
-    return {
-        "id": pid,
-        "kind": meta.get("kind") or found_kind,
-        "kind_label": KIND_LABELS.get(meta.get("kind") or found_kind, "方法论"),
-        "title": meta.get("title") or pid,
-        "topic": meta.get("topic") or "",
-        "leader": meta.get("leader") or "",
-        "summary": meta.get("summary") or _summarize_body(body, ""),
-        "source_count": int(meta.get("source_count") or len(meta.get("source_cases") or [])),
-        "source_cases": meta.get("source_cases") or cited_ids,
-        "materials": meta.get("materials") or [],
-        "compiler": meta.get("compiler") or "extractive",
-        "status": "needs_review" if issues else "verified",
-        "stale": any(i["code"] == "stale_sources" for i in issues),
-        "lint_issues": issues,
-        "updated_at": meta.get("updated_at") or "",
-        "body": body,
-        "cited_cases": cited_cases,
-        "resolved_links": resolved_links,
-    }
-
-
 async def refresh_wiki_for_case(case_id: str, *, use_llm: bool = False, wiki_dir: Optional[Path] = None) -> List[str]:
     """Incrementally update only Wiki pages affected by a newly ingested case."""
     target_dir = get_wiki_dir(wiki_dir)
-    if not _iter_page_files(target_dir):
+    if not iter_page_files(target_dir):
         return []
     cid = (case_id or "").strip().upper()
     affected_ids: List[str] = []
@@ -1419,15 +1082,15 @@ async def refresh_wiki_for_case(case_id: str, *, use_llm: bool = False, wiki_dir
         if not row or not row["has_full_text"]:
             return []
         row_dict = dict(row)
-        topic_map = _topic_meta_map()
+        t_map = topic_meta_map()
         text = (row_dict.get("title") or "") + "\n" + (row_dict.get("content") or "")
         for topic, regex in TOPICS.items():
-            if re.search(regex, text, re.I) and topic in topic_map:
-                affected_ids.append(topic_map[topic][1])
+            if re.search(regex, text, re.I) and topic in t_map:
+                affected_ids.append(t_map[topic][1])
         for ext_topic, rule in EXTENDED_TOPIC_RULES.items():
             rf = rule.get("row_filter")
-            if ext_topic in topic_map and (rf and rf(row_dict) or (not rf and re.search(rule["content_regex"], text, re.I))):
-                affected_ids.append(topic_map[ext_topic][1])
+            if ext_topic in t_map and (rf and rf(row_dict) or (not rf and re.search(rule["content_regex"], text, re.I))):
+                affected_ids.append(t_map[ext_topic][1])
         for person in names(row_dict):
             lid = leader_slug(person)
             if (target_dir / "leaders" / f"{lid}.md").exists():
@@ -1438,117 +1101,5 @@ async def refresh_wiki_for_case(case_id: str, *, use_llm: bool = False, wiki_dir
         res = await compile_wiki(wiki_dir=target_dir, use_llm=use_llm, force=True, only_id=pid)
         updated.extend(res["compiled"])
     if updated:
-        _append_log(target_dir, "ingest", f"因新案例 {cid} 入库，增量刷新 {len(updated)} 页：{', '.join(updated)}")
+        append_log(target_dir, "ingest", f"因新案例 {cid} 入库，增量刷新 {len(updated)} 页：{', '.join(updated)}")
     return updated
-
-
-def _extract_prompt_digest(body: str, max_chars: int = 480) -> str:
-    """Keep only high-signal framework & pattern bullets for optional LLM framing context."""
-    kept: List[str] = []
-    in_skip = False
-    for line in body.splitlines():
-        s = line.strip()
-        if s.startswith("## 6.") or s.startswith("## 5. 关联原档"):
-            in_skip = True
-        if in_skip or not s or s.startswith("# ") or s.startswith("| ---"):
-            continue
-        kept.append(s)
-        if sum(len(x) for x in kept) >= max_chars:
-            break
-    text = "\n".join(kept)
-    return text[:max_chars]
-
-
-def match_wiki_pages(
-    diagnosis: Dict[str, Any],
-    retrieved_cases: Optional[List[Dict[str, Any]]] = None,
-    *,
-    limit: int = 2,
-    wiki_dir: Optional[Path] = None,
-) -> List[Dict[str, Any]]:
-    """Find up to `limit` relevant compiled Wiki pages for QA framing & further-reading cards."""
-    intent = (diagnosis or {}).get("intent") or ""
-    hf = (diagnosis or {}).get("hard_filters") or {}
-    if intent in ("chat", "vague", "material") or hf.get("is_live_activity"):
-        return []
-
-    target_dir = get_wiki_dir(wiki_dir)
-    files = _iter_page_files(target_dir)
-    if not files:
-        return []
-
-    query = " ".join(
-        part for part in (
-            diagnosis.get("query") or "",
-            hf.get("topic") or "",
-            " ".join(diagnosis.get("core_problems") or []),
-            " ".join(hf.get("compare") or []),
-        )
-        if part
-    )
-    people = set(hf.get("people") or [])
-    if hf.get("person_name"):
-        people.add(hf["person_name"])
-    retrieved_ids = {c.get("case_id") for c in (retrieved_cases or []) if c.get("case_id")}
-
-    scored: List[Tuple[float, Dict[str, Any]]] = []
-    for kind, path in files:
-        meta, body = _parse_page(path.read_text(encoding="utf-8"))
-        pid = meta.get("id") or path.stem
-        p_kind = meta.get("kind") or kind
-        topic = meta.get("topic") or ""
-        leader = meta.get("leader") or ""
-        score = 0.0
-
-        if p_kind == "leader":
-            if leader and (leader in people or leader in query):
-                score += 12.0
-            elif leader and any(leader in (c.get("leader") or "") for c in (retrieved_cases or [])):
-                score += 2.5
-        else:
-            ext_rule = EXTENDED_TOPIC_RULES.get(topic)
-            regex = ext_rule["query_regex"] if ext_rule else TOPICS.get(topic)
-            if topic and topic in query:
-                score += 10.0
-            elif regex and re.search(regex, query, re.I):
-                score += 8.0
-            overlap_cases = len(retrieved_ids & set(meta.get("source_cases") or []))
-            if overlap_cases and intent in ("advise", "topic"):
-                score += min(4.0, overlap_cases * 1.4)
-            # Prefer playbook slightly ahead of challenge when tied on explicit query
-            if score >= 8.0 and p_kind == "playbook":
-                score += 0.5
-
-        if score >= 2.5:
-            scored.append((
-                score,
-                {
-                    "id": pid,
-                    "kind": p_kind,
-                    "kind_label": KIND_LABELS.get(p_kind, "方法论"),
-                    "title": meta.get("title") or pid,
-                    "topic": topic,
-                    "leader": leader,
-                    "summary": meta.get("summary") or _summarize_body(body, ""),
-                    "source_count": int(meta.get("source_count") or len(meta.get("source_cases") or [])),
-                    "status": meta.get("status") or "verified",
-                    "prompt_digest": _extract_prompt_digest(body),
-                },
-            ))
-
-    scored.sort(key=lambda x: (-x[0], x[1]["id"]))
-    # Prefer diversity across kinds when multiple match (e.g. 1 playbook + 1 challenge)
-    picked: List[Dict[str, Any]] = []
-    seen_ids = set()
-    for _, item in scored:
-        if item["id"] in seen_ids:
-            continue
-        if len(picked) == 1 and picked[0]["kind"] == item["kind"] and any(
-            other["kind"] != picked[0]["kind"] and sc >= 7.0 for sc, other in scored if other["id"] not in seen_ids
-        ):
-            continue
-        picked.append(item)
-        seen_ids.add(item["id"])
-        if len(picked) >= limit:
-            break
-    return picked

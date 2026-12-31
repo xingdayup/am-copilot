@@ -1,10 +1,12 @@
 import { useEffect, useState } from "react";
-import { AlertCircle, CheckCircle2, ChevronLeft, FilePlus2, Search, Upload, Wand2 } from "lucide-react";
-import { previewCase } from "../api";
+import { AlertCircle, CheckCircle2, ChevronLeft, FilePlus2, Search, Sparkles, Upload, Wand2 } from "lucide-react";
+import { parseCaseFile, previewCase } from "../api";
 import { SAMPLE_CASE_TEXT } from "../data/presets";
+import CaseMediaGallery from "./CaseMediaGallery";
 
 const MIN_CHARS = 50;
-const MAX_FILE_SIZE = 10 * 1024 * 1024;
+const MAX_FILE_SIZE = 15 * 1024 * 1024;
+const MULTIMODAL_EXTS = new Set(["pptx", "png", "jpg", "jpeg", "webp"]);
 const scriptCache = new Map();
 
 function loadScript(src, ready) {
@@ -26,10 +28,14 @@ function loadScript(src, ready) {
 
 async function extractFileText(file) {
   const ext = (file.name.match(/\.([a-z0-9]+)$/i) || [])[1]?.toLowerCase() || "";
-  if (!["txt", "md", "pdf", "doc", "docx"].includes(ext)) {
-    throw new Error("请选择 PDF / Word / TXT / MD 文件");
+  if (!["txt", "md", "pdf", "doc", "docx", "pptx", "png", "jpg", "jpeg", "webp"].includes(ext)) {
+    throw new Error("请选择 PPTX / 图片海报 / PDF / Word / TXT / MD 文件");
   }
-  if (file.size > MAX_FILE_SIZE) throw new Error("文件不能超过 10 MB");
+  if (file.size > MAX_FILE_SIZE) throw new Error("文件不能超过 15 MB");
+
+  if (MULTIMODAL_EXTS.has(ext)) {
+    return parseCaseFile(file);
+  }
 
   let value = "";
   if (ext === "txt" || ext === "md") {
@@ -53,8 +59,8 @@ async function extractFileText(file) {
     // 老式 .doc 无可靠纯前端解析器，按文本尝试读取
     value = await file.text();
   }
-  if (!value.trim()) throw new Error("未提取到文字内容，扫描件请改用粘贴原文");
-  return value;
+  if (!value.trim()) throw new Error("未提取到文字内容，扫描件请改用图片上传或粘贴原文");
+  return { raw_text: value, media_token: null, images: [], stats: null };
 }
 
 export default function AddCaseDrawer({ open, onClose, onSubmit, onSearchNewCase }) {
@@ -66,6 +72,9 @@ export default function AddCaseDrawer({ open, onClose, onSubmit, onSearchNewCase
   const [fileName, setFileName] = useState("");
   const [fileBusy, setFileBusy] = useState(false);
   const [dragging, setDragging] = useState(false);
+  const [mediaToken, setMediaToken] = useState(null);
+  const [stagedImages, setStagedImages] = useState([]);
+  const [mediaStats, setMediaStats] = useState(null);
 
   useEffect(() => {
     if (!open) return;
@@ -91,7 +100,7 @@ export default function AddCaseDrawer({ open, onClose, onSubmit, onSearchNewCase
         setStatus("review");
         return;
       }
-      const res = await onSubmit(text);
+      const res = await onSubmit(text, mediaToken);
       setResult(res?.parsed || { case_id: res?.case_id });
       setStatus("done");
     } catch (e) {
@@ -106,6 +115,9 @@ export default function AddCaseDrawer({ open, onClose, onSubmit, onSearchNewCase
     setResult(null);
     setErrorMsg("");
     setFileName("");
+    setMediaToken(null);
+    setStagedImages([]);
+    setMediaStats(null);
   }
 
   async function handleFile(file) {
@@ -113,12 +125,18 @@ export default function AddCaseDrawer({ open, onClose, onSubmit, onSearchNewCase
     setErrorMsg("");
     setFileBusy(true);
     try {
-      const value = await extractFileText(file);
-      setText(value);
+      const parsed = await extractFileText(file);
+      setText(parsed.raw_text || "");
+      setMediaToken(parsed.media_token || null);
+      setStagedImages(parsed.images || []);
+      setMediaStats(parsed.stats || null);
       setFileName(file.name);
       setStatus("idle");
     } catch (e) {
       setFileName("");
+      setMediaToken(null);
+      setStagedImages([]);
+      setMediaStats(null);
       setErrorMsg(`解析失败：${e?.message || "请尝试粘贴原文。"}`);
       setStatus("error");
     } finally {
@@ -189,7 +207,7 @@ export default function AddCaseDrawer({ open, onClose, onSubmit, onSearchNewCase
                   >
                     <input
                       type="file"
-                      accept=".txt,.md,.pdf,.doc,.docx,text/plain,text/markdown,application/pdf"
+                      accept=".pptx,.png,.jpg,.jpeg,.webp,.txt,.md,.pdf,.doc,.docx,image/png,image/jpeg,image/webp,application/pdf,application/vnd.openxmlformats-officedocument.presentationml.presentation"
                       className="hidden"
                       disabled={fileBusy || status === "parsing"}
                       onChange={(e) => {
@@ -200,16 +218,50 @@ export default function AddCaseDrawer({ open, onClose, onSubmit, onSearchNewCase
                     <Upload size={22} style={{ color: "var(--accent)" }} />
                     <span className="text-[14px] font-medium" style={{ color: "var(--ink)" }}>
                       {fileBusy
-                        ? "正在解析文件…"
+                        ? "正在多模态解析文件（文字 / 表格 / 配图）…"
                         : fileName
                           ? `已读取：${fileName}（可在下方修改原文）`
                           : "点击选择文件或拖拽到此处"}
                     </span>
                     <small className="text-[12.5px]" style={{ color: "var(--ink-3)" }}>
-                      支持 PDF / Word / TXT / MD，不超过 10 MB
+                      支持 PPTX 课件 / 图片海报（PNG/JPG/WEBP）/ PDF / Word / TXT / MD，不超过 15 MB
                     </small>
                   </label>
                 </div>
+
+                {mediaStats && (
+                  <div
+                    className="rounded-2xl p-4 space-y-3"
+                    style={{
+                      background: "var(--surface)",
+                      border: "1px solid var(--line-strong)",
+                    }}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-[13px]">
+                      <div className="flex items-center gap-2 font-semibold" style={{ color: "var(--ink)" }}>
+                        <Sparkles size={14} style={{ color: "var(--accent)" }} />
+                        <span>
+                          多模态解析完成：
+                          {mediaStats.slide_count} 页
+                          {mediaStats.table_count > 0 ? ` · ${mediaStats.table_count} 张表格` : ""}
+                          {mediaStats.image_count > 0 ? ` · ${mediaStats.image_count} 张配图` : ""}
+                        </span>
+                      </div>
+                      <span
+                        className="text-[11.5px] px-2.5 py-0.5 rounded-full font-medium"
+                        style={{
+                          background: mediaStats.vlm_parsed_count > 0 ? "var(--accent-soft)" : "var(--bg-band)",
+                          color: mediaStats.vlm_parsed_count > 0 ? "var(--accent-hover)" : "var(--ink-2)",
+                        }}
+                      >
+                        {mediaStats.vlm_parsed_count > 0
+                          ? `VLM 已解析 ${mediaStats.vlm_parsed_count} 张图`
+                          : "本地结构解析 · 已保留原图"}
+                      </span>
+                    </div>
+                    <CaseMediaGallery items={stagedImages} />
+                  </div>
+                )}
               </div>
 
               <div>
@@ -363,6 +415,14 @@ export default function AddCaseDrawer({ open, onClose, onSubmit, onSearchNewCase
                     {result?.experiences ?? 0} 条
                   </span>
                 </div>
+                {(result?.media_count ?? 0) > 0 && (
+                  <div className="flex justify-between">
+                    <span style={{ color: "var(--ink-3)" }}>已关联配图/海报</span>
+                    <span className="font-mono font-semibold" style={{ color: "var(--accent)" }}>
+                      {result.media_count} 张
+                    </span>
+                  </div>
+                )}
               </div>
 
               <button

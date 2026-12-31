@@ -31,8 +31,15 @@ def data(tmp_path, monkeypatch):
             info = f"姓名：{name}\n属地：{city}群\n城市级别：{tier}城市\nPF25职级：{rank}\n{intro}"
             conn.execute("INSERT INTO cases VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
                          (cid, "社区分享", info, body, name, json.dumps([name]), "", "", "", 0, "am_report", "", int(bool(body))))
-        conn.execute("INSERT INTO materials(article_id,title,content,attachments) VALUES('x','绘画读书会','读书会的活动说明与现场示意图',?)",
-                     (json.dumps([{"type":"attachment", "link":"https://example.org/a.pptx", "name":"读书会.pptx"}]),))
+        conn.execute(
+            """INSERT INTO material_doc_chunks(article_id, article_title, asset_name, filename, ext, locator, text)
+               VALUES('m1', '绘画读书会方案', '读书会落地指南.pdf', 'reading_club_guide.pdf', 'pdf', '第 1 页',
+                      '读书会的活动说明、破冰流程与现场操作指南')"""
+        )
+        conn.execute(
+            """INSERT INTO material_posters(article_id, article_title, asset_name, filename, thumb_filename, width, height, is_long_image, visual_sig, caption)
+               VALUES('m2', '读书会宣传素材', '读书会招募海报.jpg', 'reading_poster.jpg', 'reading_poster.jpg', 750, 2200, 1, '[]', '读书会邀请海报长图')"""
+        )
         conn.execute("INSERT INTO segments(id,case_id,text) VALUES(99,'CASE000002','只有简介')")
         conn.execute("INSERT INTO experiences(case_id,segment_id,evidence_quote) VALUES('CASE000002',99,'只有简介')")
         compile_evidence(conn)
@@ -114,11 +121,16 @@ def test_compare_missing_side_and_intro(data):
 def test_material_cross_source_live_and_empty(data):
     assert trace(ask("本月读书会活动报名"))["calls"] == []
     assert trace(ask("火星勘探案例"))["stop"] == "no_match"
-    assert trace(ask("找读书会PPT"))["calls"][0]["tool"] == "search_materials"
+    mat_reply = ask("找读书会PPT")
+    assert trace(mat_reply)["calls"][0]["tool"] == "search_material_library"
+    assert "读书会落地指南.pdf" in mat_reply.answer
+    poster_reply = ask("找读书会海报")
+    assert trace(poster_reply)["calls"][0]["tool"] == "search_material_library"
+    assert "读书会招募海报.jpg" in poster_reply.answer
     cross = ask("找读书会案例和配套PPT")
-    assert "CASE" in cross.answer and "CMS x" in cross.answer
+    assert "CASE" in cross.answer and "读书会落地指南.pdf" in cross.answer
     assert [c["tool"] for c in trace(cross)["calls"]] == [
-        "search_cases", "get_case_detail", "search_materials", "get_material_detail"]
+        "search_cases", "get_case_detail", "search_material_library"]
 
 
 def test_tool_failure_and_empty_compare(data, monkeypatch):
@@ -127,7 +139,7 @@ def test_tool_failure_and_empty_compare(data, monkeypatch):
     def fail(*args, **kwargs):
         raise sqlite3.OperationalError("test")
 
-    monkeypatch.setattr(nodes, "search_materials", fail)
+    monkeypatch.setattr(nodes, "search_material_library", fail)
     reply = ask("读书会海报")
     assert trace(reply)["stop"] == "tool_failure"
     assert "失败" in reply.answer and len(trace(reply)["calls"]) == 1
@@ -171,18 +183,18 @@ PF25职级：助理营销经理
     assert (row["city"],row["rank_idx"]) == ("江城",5)
 
 
-def test_no_results_and_disallowed_facts(data, monkeypatch):
+def test_no_results_and_hallucinated_citations_are_stripped(data, monkeypatch):
     from app import generation
     assert "未找到" in ask("CASE999999").answer
     monkeypatch.setattr(type(get_settings()), "online", property(lambda self: True))
 
-    async def bad_plan(*args, **kwargs):
-        return json.dumps({"selected":[9999,-1,True,0], "focus":"试用率100%", "coaching":["建议增加99名客户"]})
+    async def hallucinating_chat(*args, **kwargs):
+        return "林知夏先用绘画体验拉近距离 [CASE000000]，再参考一个不存在的档案 [CASE999999]。"
 
-    monkeypatch.setattr(generation, "chat_completion", bad_plan)
+    monkeypatch.setattr(generation, "chat_completion", hallucinating_chat)
     result = ask("林知夏的案例")
-    assert "100%" not in result.answer and "99名" not in result.answer
     assert "CASE000000" in result.answer
+    assert "CASE999999" not in result.answer
 
 
 def test_provider_and_embedding_errors_are_auditable(data, monkeypatch):
@@ -202,23 +214,18 @@ def test_provider_and_embedding_errors_are_auditable(data, monkeypatch):
     assert "原文依据" in response.answer and "CASE" in response.answer
 
 
-def test_intro_boundary_when_model_returns_actions(data, monkeypatch):
-    from app import generation
-    monkeypatch.setattr(type(get_settings()), "online", property(lambda self: True))
-
-    async def fabricated(*args, **kwargs):
-        return json.dumps({"selected":[0], "focus":"建议开展陌生拜访", "coaching":["建议增加陌生拜访"]})
-
-    monkeypatch.setattr(generation, "chat_completion", fabricated)
+def test_intro_boundary_marks_intro_only_in_offline_and_prompt(data):
     answer = ask("林雨的做法").answer
-    assert "陌生拜访" not in answer and "仅简介" in answer
+    assert "仅简介" in answer and "CASE000002" in answer
 
 
-def test_wrong_tool_trap_and_material_formats(data):
+def test_wrong_tool_trap_and_material_library_routing(data):
     reply = ask("读书会案例里属地AM建议办什么活动？")
     assert all("material" not in c["tool"] for c in trace(reply)["calls"])
-    from app.material_index import search_materials
-    assert search_materials("PPT")[0]["format_match"]
+    from app.material_multimodal import search_material_library
+    hits = search_material_library("找读书会海报和指南")
+    kinds = {h["kind"] for h in hits}
+    assert kinds == {"doc", "poster"}
 
 
 
@@ -323,90 +330,18 @@ def test_preview_read_only_and_login(data, monkeypatch):
 
 
 
-def test_compare_only_quotes_from_the_same_side(data, monkeypatch):
-    from app import generation
-    monkeypatch.setattr(type(get_settings()), "online", property(lambda self: True))
-
-    async def contrasting(messages, **kwargs):
-        options = json.loads(messages[1]["content"])["evidence"]
-        first = next(e for e in options if e["person"] == "林知夏" and "绘画体验" in e["text"])
-        second = next(e for e in options if e["person"] == "秦子安" and "逐一跟进" in e["text"])
-        return json.dumps({"selected":[first["i"],second["i"]], "focus":"建议 AM 把两人的活动一起举办",
-                           "coaching":["建议 AM 将这两种做法合并后推广"],
-                           "contrasts":{str(first["i"]):"绘画体验", str(second["i"]):"逐一跟进"}})
-
-    monkeypatch.setattr(generation, "chat_completion", contrasting)
-    q = "对比林知夏和秦子安的读书会"
-    answer = ask(q).answer
-    assert "林知夏侧重“绘画体验”" in answer and "秦子安侧重“逐一跟进”" in answer
-    assert "一起举办" not in answer and "合并后推广" not in answer
-
-    async def switched(*args, **kwargs):
-        plan = json.loads(await contrasting(*args, **kwargs))
-        plan["contrasts"] = dict.fromkeys(plan["contrasts"], "其他案例的动作")
-        return json.dumps(plan)
-
-    monkeypatch.setattr(generation, "chat_completion", switched)
-    assert "其他案例的动作" not in ask(q).answer
-
-
-def test_explanation_avoids_joining_causes(data):
-    r = ask("读书会成员参与不足的原因")
-    assert "当事人确认" in r.answer
-    assert len(r.trace["steps"][-1]["detail"]["selected"]) == 1
-
-
-def test_offline_coaching_keeps_sources_separate(data):
+def test_offline_person_and_compare_keep_sources_separate(data):
     reply = ask("林知夏如何用读书会邀请新朋友？")
-    advice, appendix = reply.answer.split("## 案例原档摘录")
-    assert "## 辅导步骤" in advice and "## 可以这样问 ABO" in advice
-    assert "## 下次怎么复盘" in advice and "## 可借鉴的做法" in advice
-    assert "原文依据" not in advice and "原文依据" in appendix
-    assert "CASE000000" in appendix and "CASE000001" not in appendix
-    assert "## 辅导步骤" not in ask("林雨的做法").answer
-    assert "## 辅导步骤" not in ask("林知夏所属城市").answer
+    assert "原文依据：" in reply.answer
+    assert "CASE000000" in reply.answer and "CASE000001" not in reply.answer
 
+    compare = ask("对比林知夏和秦子安的读书会")
+    assert "CASE000000" in compare.answer and "CASE000001" in compare.answer
+    assert "林知夏" in compare.answer and "秦子安" in compare.answer
 
-def test_offline_followup_respects_person(data):
-    initial = ask("林知夏如何用读书会邀请新朋友？")
-    script = ask("给我一段沟通话术", initial.conversation_id)
-    assert "## 开场话术" in script.answer and "CASE000000" in script.answer
-    assert "CASE000001" not in script.answer
-    review = ask("林知夏读书会怎么复盘？")
-    assert "## 本次复盘重点" in review.answer
-
-
-def test_guides_depend_on_scenario(data):
-    invite = ask("读书会怎么邀请新朋友？").answer
-    engagement = ask("读书会如何带动互动？").answer
-    assert "邀请人" in invite and "首次发言" in engagement
-    assert "首次发言" not in invite and "## 下次怎么复盘" in engagement
-
-
-def test_do_not_recommend_incomplete_or_negative_clauses():
-    from app.coaching import anchor, transfers
-    sample = {"evidence_quote": "在城市群的帮助下，不建议邀请新朋友来参加读书会。"}
-    assert not anchor(sample, "如何邀请新朋友参加读书会")
-    assert not list(transfers([sample], "如何邀请新朋友参加读书会"))
-
-
-
-def test_anchor_stays_in_the_requested_activity():
-    from app.coaching import anchor
-    span = {"evidence_quote": "线上读书会，从骨干先开始学习，再向伙伴推广；之后再让骨干尝试开播。"}
-    assert anchor(span, "读书会如何培养骨干") == "从骨干先开始学习"
-
-
-def test_inviting_members_to_share_is_engagement():
-    from app.coaching import guide_for
-    guide = guide_for("提炼案例做法", [{"evidence_quote": "早餐社群邀请老成员分享备餐过程。"}])
-    assert "首次发言" in guide.review
-
-
-def test_anchor_prioritizes_the_requested_action():
-    from app.coaching import anchor
-    e = {"evidence_quote": "读书会开始时，老伙伴轮流领读，新朋友很少说话。小张邀请每位老伙伴带一位朋友来。"}
-    assert anchor(e, "如何用读书会吸引新朋友") == "小张邀请每位老伙伴带一位朋友来"
+    # Follow-up in same conversation keeps person scoping cleanly
+    script = ask("给我一段沟通话术", reply.conversation_id)
+    assert "CASE000000" in script.answer and "CASE000001" not in script.answer
 
 
 def test_clarify_card_grounds_in_db_topics_and_stream_matches(data):

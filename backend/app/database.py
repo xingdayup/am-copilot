@@ -61,20 +61,64 @@ CREATE TABLE IF NOT EXISTS aliases (
     case_ids TEXT
 );
 
-CREATE TABLE IF NOT EXISTS materials (
+CREATE TABLE IF NOT EXISTS case_media (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    article_id TEXT,
-    title TEXT,
-    content TEXT,
-    attachments TEXT
+    case_id TEXT NOT NULL,
+    filename TEXT NOT NULL,
+    mime_type TEXT NOT NULL,
+    page_no INTEGER NOT NULL DEFAULT 0,
+    width INTEGER NOT NULL DEFAULT 0,
+    height INTEGER NOT NULL DEFAULT 0,
+    caption TEXT NOT NULL DEFAULT '',
+    source_kind TEXT NOT NULL DEFAULT 'image',
+    created_at TEXT NOT NULL
 );
-
-CREATE TABLE IF NOT EXISTS case_material_links (
-    case_id TEXT,
-    material_id INTEGER,
-    link_reason TEXT
+CREATE INDEX IF NOT EXISTS idx_case_media_case ON case_media(case_id);
+CREATE TABLE IF NOT EXISTS material_doc_chunks (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    article_id TEXT NOT NULL,
+    article_title TEXT NOT NULL,
+    asset_name TEXT NOT NULL,
+    filename TEXT NOT NULL,
+    ext TEXT NOT NULL,
+    locator TEXT NOT NULL,
+    text TEXT NOT NULL
 );
+CREATE INDEX IF NOT EXISTS idx_mdc_article ON material_doc_chunks(article_id);
+CREATE INDEX IF NOT EXISTS idx_mdc_ext ON material_doc_chunks(ext);
+CREATE TABLE IF NOT EXISTS material_posters (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    article_id TEXT NOT NULL,
+    article_title TEXT NOT NULL,
+    asset_name TEXT NOT NULL,
+    filename TEXT NOT NULL UNIQUE,
+    thumb_filename TEXT NOT NULL,
+    width INTEGER NOT NULL DEFAULT 0,
+    height INTEGER NOT NULL DEFAULT 0,
+    is_long_image INTEGER NOT NULL DEFAULT 0,
+    visual_sig TEXT NOT NULL DEFAULT '[]',
+    caption TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_mp_article ON material_posters(article_id);
 """
+
+
+def ensure_case_media_table(conn: sqlite3.Connection) -> None:
+    conn.execute(
+        """CREATE TABLE IF NOT EXISTS case_media (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            case_id TEXT NOT NULL,
+            filename TEXT NOT NULL,
+            mime_type TEXT NOT NULL,
+            page_no INTEGER NOT NULL DEFAULT 0,
+            width INTEGER NOT NULL DEFAULT 0,
+            height INTEGER NOT NULL DEFAULT 0,
+            caption TEXT NOT NULL DEFAULT '',
+            source_kind TEXT NOT NULL DEFAULT 'image',
+            created_at TEXT NOT NULL
+        )"""
+    )
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_case_media_case ON case_media(case_id)")
 
 
 def ensure_index_meta(conn: sqlite3.Connection) -> None:

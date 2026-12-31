@@ -308,8 +308,8 @@ export default function App({ username, onLogout }) {
     }
   }
 
-  async function handleAddCase(rawText) {
-    const res = await addCase(rawText);
+  async function handleAddCase(rawText, mediaToken = null) {
+    const res = await addCase(rawText, mediaToken);
     if (!res || !res.case_id) {
       throw new Error("案例入库返回异常");
     }

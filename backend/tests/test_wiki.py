@@ -8,16 +8,8 @@ from app.knowledge import compile_evidence
 from app.main import app
 from app.models import ChatRequest
 from app.pipeline import run_chat, run_chat_stream
-from app.wiki import (
-    compile_wiki,
-    get_wiki_dir,
-    get_wiki_page,
-    leader_slug,
-    lint_wiki,
-    list_wiki_pages,
-    match_wiki_pages,
-    refresh_wiki_for_case,
-)
+from app.wiki_compiler import compile_wiki, lint_wiki, refresh_wiki_for_case
+from app.wiki_store import get_wiki_dir, get_wiki_page, leader_slug, list_wiki_pages, match_wiki_pages
 
 
 def _seed_cases():
@@ -71,15 +63,6 @@ def _seed_cases():
         ]
         for row in rows:
             conn.execute("INSERT INTO cases VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)", row)
-        conn.execute(
-            "INSERT INTO materials(article_id,title,content,attachments) VALUES(?,?,?,?)",
-            (
-                "m101",
-                "读书会社群配套物料包",
-                "包含读书会开场提纲和共读卡片",
-                json.dumps([{"type": "attachment", "name": "读书会.pptx", "link": ""}]),
-            ),
-        )
         compile_evidence(conn)
         conn.commit()
 

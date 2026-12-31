@@ -1,12 +1,31 @@
 import sqlite3
+from typing import Any, Dict, List, Optional, TypedDict
 
-from app.agent_state import AgentState
 from app.diagnosis import diagnose
 from app.industry import industry_section
 from app.generation import generate_answer
-from app.material_index import search_materials
+from app.material_multimodal import search_material_library
 from app.retrieval.archive import retrieve_cases
-from app.wiki import match_wiki_pages
+from app.wiki_store import match_wiki_pages
+
+
+class AgentState(TypedDict, total=False):
+    conversation_id: Optional[str]
+    user_message: str
+    history: List[Dict[str, Any]]
+    diagnosis: Optional[Dict[str, Any]]
+    intent: Optional[str]
+    core_problems: List[str]
+    retrieved_experiences: List[Dict[str, Any]]
+    case_meta: List[Dict[str, Any]]
+    materials: List[Dict[str, Any]]
+    wiki_refs: List[Dict[str, Any]]
+    filter_note: str
+    boundary_notice: str
+    public_section: str
+    answer: Optional[str]
+    trace: List[Dict[str, Any]]
+    budget: int
 
 
 async def diagnose_node(state: AgentState) -> AgentState:
@@ -22,7 +41,7 @@ async def retrieve_node(state: AgentState) -> AgentState:
     calls, cases, evidence, materials = [], [], [], []
     note = boundary = ""
     degraded = False
-    strategy = {"material": "cms_materials", "person": "person_exact_scoped",
+    strategy = {"material": "material_library", "person": "person_exact_scoped",
                 "compare": "compare_balanced", "vague": "ask_clarification",
                 "chat": "direct_chat"}.get(intent, "archive_search")
     stop = "evidence_ready"
@@ -40,20 +59,19 @@ async def retrieve_node(state: AgentState) -> AgentState:
             if intent == "material" or hf.get("cross_source"):
                 topic = hf.get("topic") or plan["query"]
                 extra = " ".join(plan["core_problems"])
-                materials = search_materials(plan["query"], limit=5, terms=plan.get("terms"), extra=extra)
-                calls.append({"tool": "search_materials", "params": {"query": plan["query"], "topic": topic,
-                              "extra": extra, "limit": 5}, "result": [m["id"] for m in materials]})
-                if materials:
-                    calls.append({"tool": "get_material_detail", "params": {"ids": [m["id"] for m in materials]},
-                                  "result": [{"id": m["id"], "quotes": m["quotes"],
-                                              "attachments": [a["name"] for a in m["attachments"]]} for m in materials]})
-                boundary = "以上物料线索来自内部 CMS，实际使用时建议核对公司最新正式版本和访问权限；往期活动资料可作思路参考。"
+                materials = search_material_library(plan["query"], limit=5, terms=plan.get("terms"), extra=extra)
+                calls.append({
+                    "tool": "search_material_library",
+                    "params": {"query": plan["query"], "topic": topic, "extra": extra, "limit": 5},
+                    "result": [{"id": m["id"], "kind": m["kind"], "title": m["material_title"]} for m in materials],
+                })
+                boundary = "以上资料来自官方物料库（可点击查看全文、下载原件或浏览高清海报），对外使用时请核对公司最新正式版本。"
             if not evidence and not materials:
                 stop = "no_match"
             elif note and "未能唯一" in note:
                 stop = "partial_match"
     except (OSError, ValueError, TimeoutError, sqlite3.Error) as error:
-        calls.append({"tool": "search_materials" if intent == "material" or cases else "search_cases",
+        calls.append({"tool": "search_material_library" if intent == "material" or cases else "search_cases",
                       "error": type(error).__name__})
         stop = "tool_failure"
         boundary = "资料读取暂时失败，已停止本次检索。请稍后重试。"
@@ -65,7 +83,12 @@ async def retrieve_node(state: AgentState) -> AgentState:
                  wiki_refs=wiki_refs, filter_note=note, boundary_notice=boundary)
     filter_mode = "none"
     if any(hf.get(k) for k in ("rank", "city", "city_tier")):
-        filter_mode = "strict" if cases else "no_match"
+        if not cases:
+            filter_mode = "no_match"
+        elif any(c.get("filter_relaxed") for c in cases):
+            filter_mode = "relaxed"
+        else:
+            filter_mode = "strict"
     state["trace"].append({"step": "retrieve", "detail": {
         "count": len(evidence), "selected": len(evidence), "intent": intent, "strategy": strategy,
         "filter_mode": filter_mode, "degraded_bm25": degraded, "materials": len(materials),

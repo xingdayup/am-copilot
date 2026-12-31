@@ -3,13 +3,11 @@ import sys
 import time
 from typing import List, Dict, Any
 
-from app.agent_nodes import diagnose_node, generate_node, retrieve_node
-from app.agent_state import AgentState
+from app.agent_nodes import AgentState, diagnose_node, generate_node, retrieve_node
 from app.config import get_settings
 from app.generation import generate_answer_stream
 from app.models import ChatRequest, ChatResponse, Diagnosis
 from app.state import store
-from app.tracing import TraceLogger
 
 
 logger = logging.getLogger("am_copilot")
@@ -82,7 +80,6 @@ def _record_turn(conv, req_message: str, state: AgentState, answer: str, elapsed
 async def run_chat(req: ChatRequest) -> ChatResponse:
     t0 = time.perf_counter()
     conv = store.get_or_create(req.conversation_id)
-    trace_logger = TraceLogger()
     state = _initial_state(conv.conversation_id, req.message, conv.turns[-3:])
 
     state = await diagnose_node(state)
@@ -91,9 +88,6 @@ async def run_chat(req: ChatRequest) -> ChatResponse:
 
     elapsed = round(time.perf_counter() - t0, 2)
     _record_turn(conv, req.message, state, state["answer"], elapsed)
-
-    for step in state["trace"]:
-        trace_logger.log(step["step"], step["detail"])
 
     return ChatResponse(
         conversation_id=conv.conversation_id,
@@ -104,7 +98,7 @@ async def run_chat(req: ChatRequest) -> ChatResponse:
             "strengths": state["diagnosis"].get("strengths", []),
             "hard_filters": state["diagnosis"].get("hard_filters", {}),
         }),
-        trace=trace_logger.to_dict(),
+        trace={"steps": state["trace"], "total_elapsed": elapsed},
     )
 
 

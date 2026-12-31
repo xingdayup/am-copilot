@@ -25,8 +25,8 @@ export const INTENT_META = {
   },
   material: {
     code: "MATERIAL",
-    label: "物料与活动",
-    desc: "查找内部 CMS 资料和附件，实时活动请另行核实",
+    label: "官方物料",
+    desc: "直达官方物料库，检索完整 PDF/Word/Excel 文件与宣传海报长图",
     tone: "brass",
   },
   vague: {
@@ -40,10 +40,9 @@ export const INTENT_META = {
 export const STRATEGY_LABELS = {
   archive_search: "原档检索与主题匹配",
   ask_clarification: "澄清需求后再查",
-  cms_materials: "CMS 文章与附件检索",
+  material_library: "官方物料库检索（整文档与海报）",
   person_exact_scoped: "人物精准隔离检索",
   compare_balanced: "双边隔离对比检索",
-  cms_materials_bm25: "CMS 物料库 BM25 检索",
   vague_overview: "宽口径方向概览检索",
   hybrid_rrf: "BM25 + 向量 RRF 混合检索",
 };
